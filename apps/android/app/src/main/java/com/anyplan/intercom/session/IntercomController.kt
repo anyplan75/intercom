@@ -322,19 +322,20 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         }
         signaling.onAllCallStopped = { applyRoom(it) }
         signaling.onCaption = { line ->
+            // 내 자막은 로컬에서 이미 표시 — 서버 에코 중복 방지
+            if (line.fromPeerId == _self.value?.peerId) {
+                if (!line.interim) _interimCaption.value = ""
+                return@onCaption
+            }
             if (line.interim) {
-                if (line.fromPeerId == _self.value?.peerId) {
-                    _interimCaption.value = line.text
-                } else {
-                    val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
-                    _captions.value = without + line
-                }
+                val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
+                _captions.value = without + line
             } else {
-                if (line.fromPeerId == _self.value?.peerId) _interimCaption.value = ""
                 pushFinal(line)
             }
         }
         signaling.onMacro = { from, nick, label ->
+            if (from == _self.value?.peerId) return@onMacro
             beep()
             pushFinal(
                 CaptionLine(

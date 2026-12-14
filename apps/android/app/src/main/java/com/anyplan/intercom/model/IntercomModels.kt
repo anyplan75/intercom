@@ -43,10 +43,26 @@ enum class CaptionSize(val label: String, val sp: Float) {
 }
 
 enum class MacroId(val wire: String, val label: String) {
+    STANDBY("standby", "대기"),
+    READY("ready", "준비"),
+    ON_AIR("on_air", "온에어"),
+    REHEARSAL("rehearsal", "리허설"),
+    ROLLING("rolling", "롤링"),
+    CUT("cut", "컷"),
+    HOLD("hold", "홀드"),
+    GO("go", "고"),
     CUE_WAIT("cue_wait", "큐 대기"),
+    ALL_CALL("all_call", "올콜"),
+    CAMERA("camera", "카메라"),
+    AUDIO("audio", "오디오"),
     LEVEL_CHECK("level_check", "레벨 확인"),
+    MIC_CHECK("mic_check", "마이크 체크"),
     ANGLE_FIX("angle_fix", "앵글 수정"),
-    STANDBY("standby", "잠시 대기");
+    QUIET("quiet", "조용히"),
+    RESET("reset", "리셋"),
+    CLEAR("clear", "클리어"),
+    COMING("coming", "갑니다"),
+    TAKE("take", "테이크");
 
     companion object {
         fun fromWire(value: String): MacroId =

@@ -171,14 +171,15 @@ fun RoomScreen(controller: IntercomController) {
                 CaptionSizeRow(active = captionSize, onChange = { controller.setCaptionSize(it) })
             }
             Spacer(modifier = Modifier.height(8.dp))
-            captions.filter { !it.interim }.takeLast(30).forEach { line ->
-                Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
+            // 최신 자막이 위
+            if (interim.isNotBlank()) {
+                Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
             }
             captions.filter { it.interim }.forEach { line ->
                 Text("${line.nickname}: ${line.text}", color = InkMuted, fontSize = captionSize.sp.sp)
             }
-            if (interim.isNotBlank()) {
-                Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
+            captions.filter { !it.interim }.takeLast(30).asReversed().forEach { line ->
+                Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
             }
             if (speechFallback) {
                 Spacer(modifier = Modifier.height(8.dp))

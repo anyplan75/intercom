@@ -403,6 +403,12 @@ export function useIntercomSession(): UseIntercomSessionResult {
         });
 
         socket.on(ServerEvents.captionText, (payload: CaptionBroadcast) => {
+          const mine = payload.fromPeerId === selfRef.current?.peerId;
+          // 내 자막은 로컬 STT/텍스트에서 이미 넣음 — 서버 에코는 중복 방지로 무시
+          if (mine) {
+            if (!payload.interim) setInterimCaption("");
+            return;
+          }
           const line: CaptionLine = {
             id: `${payload.at}-${payload.fromPeerId}-${payload.interim ? "i" : "f"}`,
             fromPeerId: payload.fromPeerId,
@@ -412,23 +418,20 @@ export function useIntercomSession(): UseIntercomSessionResult {
             at: payload.at,
           };
           if (payload.interim) {
-            if (payload.fromPeerId === selfRef.current?.peerId) {
-              setInterimCaption(payload.text);
-            } else {
-              setCaptions((prev) => {
-                const without = prev.filter(
-                  (c) => !(c.interim && c.fromPeerId === payload.fromPeerId),
-                );
-                return [...without, line];
-              });
-            }
+            setCaptions((prev) => {
+              const without = prev.filter(
+                (c) => !(c.interim && c.fromPeerId === payload.fromPeerId),
+              );
+              return [...without, line];
+            });
           } else {
-            if (payload.fromPeerId === selfRef.current?.peerId) setInterimCaption("");
             pushFinalCaption({ ...line, interim: false });
           }
         });
 
         socket.on(ServerEvents.macro, (payload: MacroBroadcast) => {
+          // 내가 보낸 매크로는 sendMacro에서 이미 표시
+          if (payload.fromPeerId === selfRef.current?.peerId) return;
           void playBeep(660, 100, 0.09);
           pushFinalCaption({
             id: `${payload.at}-macro-${payload.macroId}`,

@@ -18,14 +18,50 @@ export type ConnectionBadge = "local" | "relay" | "reconnecting";
 /** 자막 크기 */
 export type CaptionSize = "sm" | "md" | "lg";
 
-/** 퀵매크로 ID */
-export type MacroId = "cue_wait" | "level_check" | "angle_fix" | "standby";
+/** 퀵매크로 ID — 현장 인터컴 상용구 */
+export type MacroId =
+  | "standby"
+  | "ready"
+  | "on_air"
+  | "rehearsal"
+  | "rolling"
+  | "cut"
+  | "hold"
+  | "go"
+  | "cue_wait"
+  | "all_call"
+  | "camera"
+  | "audio"
+  | "level_check"
+  | "mic_check"
+  | "angle_fix"
+  | "quiet"
+  | "reset"
+  | "clear"
+  | "coming"
+  | "take";
 
 export const MACRO_LABELS: Record<MacroId, string> = {
+  standby: "대기",
+  ready: "준비",
+  on_air: "온에어",
+  rehearsal: "리허설",
+  rolling: "롤링",
+  cut: "컷",
+  hold: "홀드",
+  go: "고",
   cue_wait: "큐 대기",
+  all_call: "올콜",
+  camera: "카메라",
+  audio: "오디오",
   level_check: "레벨 확인",
+  mic_check: "마이크 체크",
   angle_fix: "앵글 수정",
-  standby: "잠시 대기",
+  quiet: "조용히",
+  reset: "리셋",
+  clear: "클리어",
+  coming: "갑니다",
+  take: "테이크",
 };
 
 export const ROLE_LABELS: Record<IntercomRole, string> = {

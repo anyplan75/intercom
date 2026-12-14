@@ -205,20 +205,21 @@ struct CaptionPanel: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(controller.captions.filter { !$0.interim }.suffix(30)) { line in
-                        Text("\(line.nickname): \(line.text)")
-                            .font(.system(size: controller.captionSize.fontSize))
-                            .foregroundStyle(IntercomTheme.text)
+                    // 최신 자막이 위
+                    if !controller.interimCaption.isEmpty {
+                        Text("나: \(controller.interimCaption)")
+                            .font(.system(size: controller.captionSize.fontSize).italic())
+                            .foregroundStyle(Color.cyan.opacity(0.9))
                     }
                     ForEach(controller.captions.filter(\.interim)) { line in
                         Text("\(line.nickname): \(line.text)")
                             .font(.system(size: controller.captionSize.fontSize).italic())
                             .foregroundStyle(IntercomTheme.muted)
                     }
-                    if !controller.interimCaption.isEmpty {
-                        Text("나: \(controller.interimCaption)")
-                            .font(.system(size: controller.captionSize.fontSize).italic())
-                            .foregroundStyle(Color.cyan.opacity(0.9))
+                    ForEach(Array(controller.captions.filter { !$0.interim }.suffix(30).reversed())) { line in
+                        Text("\(line.nickname): \(line.text)")
+                            .font(.system(size: controller.captionSize.fontSize))
+                            .foregroundStyle(IntercomTheme.text)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

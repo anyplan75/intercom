@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { CaptionSize } from "@intercom/types";
 import type { CaptionLine } from "@/hooks/useIntercomSession";
 
@@ -28,8 +29,15 @@ export function CaptionBar({
   onTextValue: (v: string) => void;
   onSendText: () => void;
 }) {
-  const finals = captions.filter((c) => !c.interim).slice(-30);
+  // 최신이 위: 확정 자막은 최근 30개를 뒤집어 표시
+  const finalsNewestFirst = [...captions.filter((c) => !c.interim)].slice(-30).reverse();
   const remoteInterim = captions.filter((c) => c.interim);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = 0;
+  }, [finalsNewestFirst[0]?.id, interimCaption, remoteInterim[0]?.id]);
 
   return (
     <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
@@ -51,25 +59,28 @@ export function CaptionBar({
         </div>
       </div>
 
-      <div className={`max-h-40 space-y-1 overflow-y-auto ${SIZE_CLASS[captionSize]}`}>
-        {finals.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
+      <div
+        ref={listRef}
+        className={`max-h-40 space-y-1 overflow-y-auto ${SIZE_CLASS[captionSize]}`}
+      >
+        {finalsNewestFirst.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
           <p className="text-ink-muted">아직 자막이 없습니다.</p>
         ) : null}
-        {finals.map((line) => (
-          <p key={line.id} className="leading-snug">
-            <span className="text-ink-muted">{line.nickname}: </span>
-            {line.text}
-          </p>
-        ))}
+        {interimCaption ? (
+          <p className="leading-snug text-sky-300/90 italic">나: {interimCaption}</p>
+        ) : null}
         {remoteInterim.map((line) => (
           <p key={line.id} className="leading-snug text-ink-muted italic">
             <span>{line.nickname}: </span>
             {line.text}
           </p>
         ))}
-        {interimCaption ? (
-          <p className="leading-snug text-sky-300/90 italic">나: {interimCaption}</p>
-        ) : null}
+        {finalsNewestFirst.map((line) => (
+          <p key={line.id} className="leading-snug">
+            <span className="text-ink-muted">{line.nickname}: </span>
+            {line.text}
+          </p>
+        ))}
       </div>
 
       {!speechSupported ? (

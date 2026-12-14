@@ -21,7 +21,7 @@ import { rooms } from "./rooms";
 const ROLES = new Set(["director", "switcher", "camera", "audio"]);
 const CHANNELS = new Set(["ALL", "CAM", "STAGE"]);
 const TALLIES = new Set(["none", "preview", "program"]);
-const MACROS = new Set(["cue_wait", "level_check", "angle_fix", "standby"]);
+const MACROS = new Set(Object.keys(MACRO_LABELS));
 
 function fail(
   socket: { emit: (e: string, p: unknown) => void },
@@ -215,8 +215,8 @@ export function attachSignaling(httpServer: HttpServer) {
         interim: Boolean(payload.interim),
         at: new Date().toISOString(),
       };
+      // 발신자는 로컬에서 이미 표시 — 방에 있는 다른 피어에게만 브로드캐스트
       socket.to(`room:${ctx.room.roomId}`).emit(ServerEvents.captionText, event);
-      socket.emit(ServerEvents.captionText, event);
       if (typeof ack === "function") ack({ ok: true });
     });
 
@@ -234,10 +234,11 @@ export function attachSignaling(httpServer: HttpServer) {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,
         macroId: payload.macroId,
-        label: MACRO_LABELS[payload.macroId],
+        label: MACRO_LABELS[payload.macroId as keyof typeof MACRO_LABELS],
         at: new Date().toISOString(),
       };
-      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.macro, event);
+      // 발신자 로컬 push와 겹치지 않도록 타인에게만 전달
+      socket.to(`room:${ctx.room.roomId}`).emit(ServerEvents.macro, event);
       if (typeof ack === "function") ack({ ok: true });
     });
 

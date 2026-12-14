@@ -114,23 +114,23 @@ final class IntercomController: ObservableObject {
         }
         signaling.onCaption = { [weak self] line in
             guard let self else { return }
+            // 내 자막은 로컬 STT/텍스트에서 이미 표시 — 서버 에코 중복 방지
+            if line.fromPeerId == self.selfPeer?.peerId {
+                if !line.interim { self.interimCaption = "" }
+                return
+            }
             if line.interim {
-                if line.fromPeerId == self.selfPeer?.peerId {
-                    self.interimCaption = line.text
-                } else {
-                    self.captions.removeAll { $0.interim && $0.fromPeerId == line.fromPeerId }
-                    self.captions.append(line)
-                }
+                self.captions.removeAll { $0.interim && $0.fromPeerId == line.fromPeerId }
+                self.captions.append(line)
             } else {
-                if line.fromPeerId == self.selfPeer?.peerId {
-                    self.interimCaption = ""
-                }
                 self.pushFinalCaption(line)
             }
         }
         signaling.onMacro = { [weak self] fromPeerId, nickname, label in
-            self?.playBeep(frequency: 660)
-            self?.pushFinalCaption(
+            guard let self else { return }
+            if fromPeerId == self.selfPeer?.peerId { return }
+            self.playBeep(frequency: 660)
+            self.pushFinalCaption(
                 CaptionLine(
                     id: "\(Date().timeIntervalSince1970)-macro",
                     fromPeerId: fromPeerId,

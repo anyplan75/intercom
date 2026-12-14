@@ -75,19 +75,51 @@ enum CaptionSize: String, CaseIterable, Identifiable {
 }
 
 enum MacroId: String, Codable, CaseIterable, Identifiable {
-    case cue_wait
-    case level_check
-    case angle_fix
     case standby
+    case ready
+    case on_air
+    case rehearsal
+    case rolling
+    case cut
+    case hold
+    case go
+    case cue_wait
+    case all_call
+    case camera
+    case audio
+    case level_check
+    case mic_check
+    case angle_fix
+    case quiet
+    case reset
+    case clear
+    case coming
+    case take
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .standby: return "대기"
+        case .ready: return "준비"
+        case .on_air: return "온에어"
+        case .rehearsal: return "리허설"
+        case .rolling: return "롤링"
+        case .cut: return "컷"
+        case .hold: return "홀드"
+        case .go: return "고"
         case .cue_wait: return "큐 대기"
+        case .all_call: return "올콜"
+        case .camera: return "카메라"
+        case .audio: return "오디오"
         case .level_check: return "레벨 확인"
+        case .mic_check: return "마이크 체크"
         case .angle_fix: return "앵글 수정"
-        case .standby: return "잠시 대기"
+        case .quiet: return "조용히"
+        case .reset: return "리셋"
+        case .clear: return "클리어"
+        case .coming: return "갑니다"
+        case .take: return "테이크"
         }
     }
 }
