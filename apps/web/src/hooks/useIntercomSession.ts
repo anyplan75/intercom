@@ -1,0 +1,652 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { io, type Socket } from "socket.io-client";
+import {
+  ClientEvents,
+  MACRO_LABELS,
+  ServerEvents,
+  type CaptionBroadcast,
+  type CaptionSize,
+  type ChannelId,
+  type ConnectionBadge,
+  type IceConfigResponse,
+  type IntercomRole,
+  type MacroBroadcast,
+  type MacroId,
+  type RoomParticipant,
+  type RoomState,
+  type TallyState,
+} from "@intercom/types";
+import {
+  LevelMeter,
+  playBeep,
+  requestMicrophone,
+  unlockAudioContext,
+} from "@/lib/audio";
+import { iceConfigUrl } from "@/lib/signalingUrl";
+import { loadOrCreatePeerId } from "@/lib/peerStorage";
+import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
+import {
+  attachWakeLockVisibility,
+  releaseWakeLock,
+  requestWakeLock,
+} from "@/lib/wakeLock";
+import { WebRtcMesh } from "@/lib/webrtcMesh";
+
+export interface JoinFormValues {
+  serverUrl: string;
+  roomId: string;
+  nickname: string;
+  role: IntercomRole;
+  channel: ChannelId;
+}
+
+export interface CaptionLine {
+  id: string;
+  fromPeerId: string;
+  nickname: string;
+  text: string;
+  interim: boolean;
+  at: string;
+  local?: boolean;
+}
+
+export interface UseIntercomSessionResult {
+  joined: boolean;
+  joining: boolean;
+  error: string | null;
+  self: RoomParticipant | null;
+  room: RoomState | null;
+  badges: Record<string, ConnectionBadge>;
+  overallBadge: ConnectionBadge;
+  captions: CaptionLine[];
+  interimCaption: string;
+  speechSupported: boolean;
+  captionSize: CaptionSize;
+  setCaptionSize: (size: CaptionSize) => void;
+  pttHeld: boolean;
+  handsFree: boolean;
+  muted: boolean;
+  level: number;
+  volumes: Record<string, number>;
+  callFlashPeerId: string | null;
+  remoteAudioAttached: number;
+  join: (values: JoinFormValues) => Promise<void>;
+  leave: () => void;
+  setChannel: (channel: ChannelId) => void;
+  setTally: (targetPeerId: string, tally: TallyState) => void;
+  startAllCall: () => void;
+  stopAllCall: () => void;
+  setHandsFree: (on: boolean) => void;
+  setMuted: (on: boolean) => void;
+  setPttHeld: (held: boolean) => void;
+  setVolume: (peerId: string, volume: number) => void;
+  callPeer: (peerId: string) => void;
+  sendMacro: (macroId: MacroId) => void;
+  sendTextCaption: (text: string) => void;
+  audioRefsBind: (peerId: string, el: HTMLAudioElement | null) => void;
+}
+
+export function useIntercomSession(): UseIntercomSessionResult {
+  const [joined, setJoined] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [self, setSelf] = useState<RoomParticipant | null>(null);
+  const [room, setRoom] = useState<RoomState | null>(null);
+  const [badges, setBadges] = useState<Record<string, ConnectionBadge>>({});
+  const [overallBadge, setOverallBadge] = useState<ConnectionBadge>("local");
+  const [captions, setCaptions] = useState<CaptionLine[]>([]);
+  const [interimCaption, setInterimCaption] = useState("");
+  const [captionSize, setCaptionSize] = useState<CaptionSize>("md");
+  const [pttHeld, setPttHeldState] = useState(false);
+  const [handsFree, setHandsFreeState] = useState(false);
+  const [muted, setMutedState] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [volumes, setVolumes] = useState<Record<string, number>>({});
+  const [callFlashPeerId, setCallFlashPeerId] = useState<string | null>(null);
+  const [remoteAudioAttached, setRemoteAudioAttached] = useState(0);
+
+  const socketRef = useRef<Socket | null>(null);
+  const meshRef = useRef<WebRtcMesh | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const meterRef = useRef<LevelMeter | null>(null);
+  const audioEls = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const remoteStreams = useRef<Map<string, MediaStream>>(new Map());
+  const speechRef = useRef<ReturnType<typeof createSpeechRecognizer> | null>(null);
+  const wakeCleanupRef = useRef<(() => void) | null>(null);
+  const joinValuesRef = useRef<JoinFormValues | null>(null);
+  const selfRef = useRef<RoomParticipant | null>(null);
+  const roomRef = useRef<RoomState | null>(null);
+  const handsFreeRef = useRef(false);
+  const pttHeldRef = useRef(false);
+  const mutedRef = useRef(false);
+  const volumesRef = useRef<Record<string, number>>({});
+
+  const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
+
+  const pushFinalCaption = useCallback((line: CaptionLine) => {
+    setCaptions((prev) => {
+      const next = [...prev.filter((c) => !(c.interim && c.fromPeerId === line.fromPeerId)), line];
+      return next.filter((c) => !c.interim).slice(-30).concat(next.filter((c) => c.interim));
+    });
+  }, []);
+
+  const applyRemoteAudioGraph = useCallback(() => {
+    const me = selfRef.current;
+    const state = roomRef.current;
+    if (!me || !state) return;
+    for (const [peerId, el] of audioEls.current) {
+      const peer = state.participants.find((p) => p.peerId === peerId);
+      const stream = remoteStreams.current.get(peerId);
+      if (stream && el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      const vol = volumesRef.current[peerId] ?? 100;
+      el.volume = Math.max(0, Math.min(1, vol / 100));
+      const hear =
+        Boolean(peer) &&
+        Boolean(meshRef.current?.canHear(peerId));
+      el.muted = !hear;
+      void el.play().catch(() => undefined);
+    }
+  }, []);
+
+  const syncTransmit = useCallback(() => {
+    const live = !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
+    meshRef.current?.setTransmitEnabled(live);
+    meshRef.current?.setMuted(mutedRef.current);
+  }, []);
+
+  const teardown = useCallback(() => {
+    speechRef.current?.stop();
+    speechRef.current = null;
+    wakeCleanupRef.current?.();
+    wakeCleanupRef.current = null;
+    void releaseWakeLock();
+    meshRef.current?.destroy();
+    meshRef.current = null;
+    if (socketRef.current) {
+      socketRef.current.emit(ClientEvents.roomLeave);
+      socketRef.current.removeAllListeners();
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    meterRef.current?.detach();
+    meterRef.current = null;
+    remoteStreams.current.clear();
+    setJoined(false);
+    setSelf(null);
+    setRoom(null);
+    selfRef.current = null;
+    roomRef.current = null;
+  }, []);
+
+  const join = useCallback(
+    async (values: JoinFormValues) => {
+      setJoining(true);
+      setError(null);
+      joinValuesRef.current = values;
+      try {
+        await unlockAudioContext();
+        const stream = await requestMicrophone();
+        localStreamRef.current = stream;
+
+        const ctx = await unlockAudioContext();
+        meterRef.current = new LevelMeter(ctx);
+        meterRef.current.attach(stream);
+
+        const iceRes = await fetch(iceConfigUrl(values.serverUrl, loadOrCreatePeerId()));
+        if (!iceRes.ok) throw new Error("ICE 설정을 가져오지 못했습니다");
+        const iceConfig = (await iceRes.json()) as IceConfigResponse;
+
+        await requestWakeLock();
+        wakeCleanupRef.current = attachWakeLockVisibility();
+
+        const socket = io(values.serverUrl, {
+          transports: ["websocket", "polling"],
+          reconnection: true,
+          reconnectionAttempts: Infinity,
+          reconnectionDelay: 800,
+          reconnectionDelayMax: 5000,
+        });
+        socketRef.current = socket;
+
+        const mesh = new WebRtcMesh({
+          onRemoteStream: (peerId, remoteStream) => {
+            remoteStreams.current.set(peerId, remoteStream);
+            setRemoteAudioAttached((n) => n + 1);
+            applyRemoteAudioGraph();
+          },
+          onRemoteStreamGone: (peerId) => {
+            remoteStreams.current.delete(peerId);
+            const el = audioEls.current.get(peerId);
+            if (el) el.srcObject = null;
+            setRemoteAudioAttached((n) => n + 1);
+          },
+          onBadge: (peerId, badge) => {
+            setBadges((prev) => ({ ...prev, [peerId]: badge }));
+          },
+          onOverallBadge: (badge) => setOverallBadge(badge),
+          sendOffer: (toPeerId, sdp) => {
+            socket.emit(ClientEvents.signalOffer, { toPeerId, sdp });
+          },
+          sendAnswer: (toPeerId, sdp) => {
+            socket.emit(ClientEvents.signalAnswer, { toPeerId, sdp });
+          },
+          sendIce: (toPeerId, candidate) => {
+            socket.emit(ClientEvents.signalIce, { toPeerId, candidate });
+          },
+        });
+        meshRef.current = mesh;
+        await mesh.setIceFromConfig(iceConfig);
+        mesh.setLocalStream(stream);
+
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("서버 연결 시간 초과")), 12000);
+          socket.once("connect", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          socket.once("connect_error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
+
+        const peerId = loadOrCreatePeerId();
+        const ack = await new Promise<{
+          ok: boolean;
+          self?: RoomParticipant;
+          room?: RoomState;
+          message?: string;
+        }>((resolve) => {
+          socket.emit(
+            ClientEvents.roomJoin,
+            {
+              roomId: values.roomId.trim().toUpperCase(),
+              nickname: values.nickname.trim(),
+              role: values.role,
+              channel: values.channel,
+              peerId,
+            },
+            (res: { ok: boolean; self?: RoomParticipant; room?: RoomState; message?: string }) =>
+              resolve(res),
+          );
+        });
+
+        if (!ack.ok || !ack.self || !ack.room) {
+          throw new Error(ack.message || "입장에 실패했습니다");
+        }
+
+        selfRef.current = ack.self;
+        roomRef.current = ack.room;
+        setSelf(ack.self);
+        setRoom(ack.room);
+        mesh.setSelf(ack.self);
+        mesh.setRoomMeta(ack.room.hostPeerId, ack.room.allCallActive);
+        mesh.syncPeers(ack.room.participants);
+        syncTransmit();
+        setJoined(true);
+
+        socket.on("disconnect", () => {
+          setOverallBadge("reconnecting");
+        });
+
+        socket.on("reconnect", () => {
+          const v = joinValuesRef.current;
+          if (!v) return;
+          socket.emit(
+            ClientEvents.roomJoin,
+            {
+              roomId: v.roomId.trim().toUpperCase(),
+              nickname: v.nickname.trim(),
+              role: v.role,
+              channel: selfRef.current?.channel || v.channel,
+              peerId: loadOrCreatePeerId(),
+            },
+            (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
+              if (!res?.ok || !res.self || !res.room) return;
+              selfRef.current = res.self;
+              roomRef.current = res.room;
+              setSelf(res.self);
+              setRoom(res.room);
+              mesh.setSelf(res.self);
+              mesh.setRoomMeta(res.room.hostPeerId, res.room.allCallActive);
+              mesh.syncPeers(res.room.participants);
+              applyRemoteAudioGraph();
+            },
+          );
+        });
+
+        socket.on(ServerEvents.roomState, (state: RoomState) => {
+          roomRef.current = state;
+          setRoom(state);
+          const me = state.participants.find((p) => p.peerId === selfRef.current?.peerId);
+          if (me) {
+            selfRef.current = me;
+            setSelf(me);
+            mesh.setSelf(me);
+          }
+          mesh.setRoomMeta(state.hostPeerId, state.allCallActive);
+          mesh.syncPeers(state.participants);
+          applyRemoteAudioGraph();
+        });
+
+        socket.on(ServerEvents.peerJoined, (payload: { peer: RoomParticipant; room: RoomState }) => {
+          roomRef.current = payload.room;
+          setRoom(payload.room);
+          mesh.setRoomMeta(payload.room.hostPeerId, payload.room.allCallActive);
+          mesh.syncPeers(payload.room.participants);
+          applyRemoteAudioGraph();
+        });
+
+        socket.on(ServerEvents.peerLeft, (payload: { peerId: string; room: RoomState }) => {
+          roomRef.current = payload.room;
+          setRoom(payload.room);
+          mesh.removePeer(payload.peerId);
+          mesh.setRoomMeta(payload.room.hostPeerId, payload.room.allCallActive);
+          mesh.syncPeers(payload.room.participants);
+          applyRemoteAudioGraph();
+        });
+
+        socket.on(ServerEvents.peerUpdated, (payload: { peer: RoomParticipant }) => {
+          setRoom((prev) => {
+            if (!prev) return prev;
+            const participants = prev.participants.map((p) =>
+              p.peerId === payload.peer.peerId ? payload.peer : p,
+            );
+            const next = { ...prev, participants };
+            roomRef.current = next;
+            mesh.setParticipants(participants);
+            if (payload.peer.peerId === selfRef.current?.peerId) {
+              selfRef.current = payload.peer;
+              setSelf(payload.peer);
+              mesh.setSelf(payload.peer);
+            }
+            return next;
+          });
+          applyRemoteAudioGraph();
+        });
+
+        socket.on(ServerEvents.hostChanged, (payload: { hostPeerId: string | null; room: RoomState }) => {
+          roomRef.current = payload.room;
+          setRoom(payload.room);
+          mesh.setRoomMeta(payload.room.hostPeerId, payload.room.allCallActive);
+          mesh.syncPeers(payload.room.participants);
+        });
+
+        socket.on(ServerEvents.allCallStarted, (payload: { room: RoomState }) => {
+          roomRef.current = payload.room;
+          setRoom(payload.room);
+          mesh.setRoomMeta(payload.room.hostPeerId, true);
+          applyRemoteAudioGraph();
+          void playBeep(990, 160, 0.1);
+        });
+
+        socket.on(ServerEvents.allCallStopped, (payload: { room: RoomState }) => {
+          roomRef.current = payload.room;
+          setRoom(payload.room);
+          mesh.setRoomMeta(payload.room.hostPeerId, false);
+          applyRemoteAudioGraph();
+        });
+
+        socket.on(ServerEvents.captionText, (payload: CaptionBroadcast) => {
+          const line: CaptionLine = {
+            id: `${payload.at}-${payload.fromPeerId}-${payload.interim ? "i" : "f"}`,
+            fromPeerId: payload.fromPeerId,
+            nickname: payload.nickname,
+            text: payload.text,
+            interim: payload.interim,
+            at: payload.at,
+          };
+          if (payload.interim) {
+            if (payload.fromPeerId === selfRef.current?.peerId) {
+              setInterimCaption(payload.text);
+            } else {
+              setCaptions((prev) => {
+                const without = prev.filter(
+                  (c) => !(c.interim && c.fromPeerId === payload.fromPeerId),
+                );
+                return [...without, line];
+              });
+            }
+          } else {
+            if (payload.fromPeerId === selfRef.current?.peerId) setInterimCaption("");
+            pushFinalCaption({ ...line, interim: false });
+          }
+        });
+
+        socket.on(ServerEvents.macro, (payload: MacroBroadcast) => {
+          void playBeep(660, 100, 0.09);
+          pushFinalCaption({
+            id: `${payload.at}-macro-${payload.macroId}`,
+            fromPeerId: payload.fromPeerId,
+            nickname: payload.nickname,
+            text: `[${payload.label}]`,
+            interim: false,
+            at: payload.at,
+          });
+        });
+
+        socket.on(ServerEvents.callPing, async (payload: { fromPeerId: string; nickname: string }) => {
+          setCallFlashPeerId(payload.fromPeerId);
+          void playBeep(1200, 90, 0.12);
+          if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+          window.setTimeout(() => setCallFlashPeerId(null), 3000);
+        });
+
+        socket.on(ServerEvents.signalOffer, (payload: { fromPeerId: string; sdp: string }) => {
+          void mesh.handleOffer(payload.fromPeerId, payload.sdp);
+        });
+        socket.on(ServerEvents.signalAnswer, (payload: { fromPeerId: string; sdp: string }) => {
+          void mesh.handleAnswer(payload.fromPeerId, payload.sdp);
+        });
+        socket.on(
+          ServerEvents.signalIce,
+          (payload: { fromPeerId: string; candidate: import("@intercom/types").RTCIceCandidateInit | null }) => {
+            void mesh.handleIce(payload.fromPeerId, payload.candidate);
+          },
+        );
+
+        socket.on(ServerEvents.error, (payload: { message?: string }) => {
+          if (payload?.message) setError(payload.message);
+        });
+
+        if (speechSupported) {
+          speechRef.current = createSpeechRecognizer({
+            onInterim: (text) => {
+              setInterimCaption(text);
+              socket.emit(ClientEvents.captionText, { text, interim: true });
+            },
+            onFinal: (text) => {
+              setInterimCaption("");
+              socket.emit(ClientEvents.captionText, { text, interim: false });
+              pushFinalCaption({
+                id: `${Date.now()}-local`,
+                fromPeerId: selfRef.current?.peerId || "local",
+                nickname: selfRef.current?.nickname || values.nickname,
+                text,
+                interim: false,
+                at: new Date().toISOString(),
+                local: true,
+              });
+            },
+          });
+          speechRef.current?.start();
+        }
+      } catch (err) {
+        teardown();
+        setError(err instanceof Error ? err.message : "입장 실패");
+      } finally {
+        setJoining(false);
+      }
+    },
+    [applyRemoteAudioGraph, pushFinalCaption, speechSupported, syncTransmit, teardown],
+  );
+
+  const leave = useCallback(() => {
+    teardown();
+  }, [teardown]);
+
+  const setChannel = useCallback((channel: ChannelId) => {
+    socketRef.current?.emit(ClientEvents.channelSet, { channel });
+    setSelf((prev) => (prev ? { ...prev, channel } : prev));
+    if (selfRef.current) {
+      selfRef.current = { ...selfRef.current, channel };
+      meshRef.current?.setSelf(selfRef.current);
+    }
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
+
+  const setTally = useCallback((targetPeerId: string, tally: TallyState) => {
+    socketRef.current?.emit(ClientEvents.tallySet, { targetPeerId, tally });
+  }, []);
+
+  const startAllCall = useCallback(() => {
+    socketRef.current?.emit(ClientEvents.allCallStart);
+  }, []);
+
+  const stopAllCall = useCallback(() => {
+    socketRef.current?.emit(ClientEvents.allCallStop);
+  }, []);
+
+  const setHandsFree = useCallback((on: boolean) => {
+    handsFreeRef.current = on;
+    setHandsFreeState(on);
+    syncTransmit();
+  }, [syncTransmit]);
+
+  const setMuted = useCallback((on: boolean) => {
+    mutedRef.current = on;
+    setMutedState(on);
+    socketRef.current?.emit(ClientEvents.muteSet, { muted: on });
+    syncTransmit();
+  }, [syncTransmit]);
+
+  const setPttHeld = useCallback((held: boolean) => {
+    pttHeldRef.current = held;
+    setPttHeldState(held);
+    syncTransmit();
+  }, [syncTransmit]);
+
+  const setVolume = useCallback((peerId: string, volume: number) => {
+    const v = Math.max(0, Math.min(100, volume));
+    volumesRef.current = { ...volumesRef.current, [peerId]: v };
+    setVolumes(volumesRef.current);
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
+
+  const callPeer = useCallback((peerId: string) => {
+    socketRef.current?.emit(ClientEvents.callPing, { toPeerId: peerId });
+    void playBeep(880, 80, 0.08);
+  }, []);
+
+  const sendMacro = useCallback((macroId: MacroId) => {
+    socketRef.current?.emit(ClientEvents.macroSend, { macroId });
+    void playBeep(720, 90, 0.09);
+    pushFinalCaption({
+      id: `${Date.now()}-macro-local`,
+      fromPeerId: selfRef.current?.peerId || "local",
+      nickname: selfRef.current?.nickname || "나",
+      text: `[${MACRO_LABELS[macroId]}]`,
+      interim: false,
+      at: new Date().toISOString(),
+      local: true,
+    });
+  }, [pushFinalCaption]);
+
+  const sendTextCaption = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    socketRef.current?.emit(ClientEvents.captionText, { text: trimmed, interim: false });
+    pushFinalCaption({
+      id: `${Date.now()}-text`,
+      fromPeerId: selfRef.current?.peerId || "local",
+      nickname: selfRef.current?.nickname || "나",
+      text: trimmed,
+      interim: false,
+      at: new Date().toISOString(),
+      local: true,
+    });
+  }, [pushFinalCaption]);
+
+  const audioRefsBind = useCallback((peerId: string, el: HTMLAudioElement | null) => {
+    if (!el) {
+      audioEls.current.delete(peerId);
+      return;
+    }
+    audioEls.current.set(peerId, el);
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (meterRef.current) setLevel(meterRef.current.read());
+    }, 80);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      if (!pttHeldRef.current) setPttHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      setPttHeld(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [setPttHeld]);
+
+  useEffect(() => () => teardown(), [teardown]);
+
+  return {
+    joined,
+    joining,
+    error,
+    self,
+    room,
+    badges,
+    overallBadge,
+    captions,
+    interimCaption,
+    speechSupported,
+    captionSize,
+    setCaptionSize,
+    pttHeld,
+    handsFree,
+    muted,
+    level,
+    volumes,
+    callFlashPeerId,
+    remoteAudioAttached,
+    join,
+    leave,
+    setChannel,
+    setTally,
+    startAllCall,
+    stopAllCall,
+    setHandsFree,
+    setMuted,
+    setPttHeld,
+    setVolume,
+    callPeer,
+    sendMacro,
+    sendTextCaption,
+    audioRefsBind,
+  };
+}
