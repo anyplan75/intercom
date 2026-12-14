@@ -198,7 +198,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
         meterRef.current = new LevelMeter(ctx);
         meterRef.current.attach(stream);
 
-        const iceRes = await fetch(iceConfigUrl(values.serverUrl, loadOrCreatePeerId()));
+        const iceRes = await fetch(iceConfigUrl(values.serverUrl, loadOrCreatePeerId()), {
+          signal: AbortSignal.timeout(12000),
+        });
         if (!iceRes.ok) throw new Error("ICE 설정을 가져오지 못했습니다");
         const iceConfig = (await iceRes.json()) as IceConfigResponse;
 
@@ -262,7 +264,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
           self?: RoomParticipant;
           room?: RoomState;
           message?: string;
-        }>((resolve) => {
+        }>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("입장 응답 시간 초과")), 12000);
           socket.emit(
             ClientEvents.roomJoin,
             {
@@ -272,8 +275,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
               channel: values.channel,
               peerId,
             },
-            (res: { ok: boolean; self?: RoomParticipant; room?: RoomState; message?: string }) =>
-              resolve(res),
+            (res: { ok: boolean; self?: RoomParticipant; room?: RoomState; message?: string }) => {
+              clearTimeout(timer);
+              resolve(res);
+            },
           );
         });
 
@@ -298,6 +303,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
         socket.on("reconnect", () => {
           const v = joinValuesRef.current;
           if (!v) return;
+          const timer = setTimeout(() => {
+            setError("재입장 응답 시간 초과");
+          }, 12000);
           socket.emit(
             ClientEvents.roomJoin,
             {
@@ -308,6 +316,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
               peerId: loadOrCreatePeerId(),
             },
             (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
+              clearTimeout(timer);
               if (!res?.ok || !res.self || !res.room) return;
               selfRef.current = res.self;
               roomRef.current = res.room;

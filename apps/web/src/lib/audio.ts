@@ -18,8 +18,11 @@ export async function unlockAudioContext(): Promise<AudioContext> {
   return ctx;
 }
 
-export async function requestMicrophone(): Promise<MediaStream> {
-  return navigator.mediaDevices.getUserMedia({
+export async function requestMicrophone(timeoutMs = 20000): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("이 브라우저는 마이크를 지원하지 않습니다");
+  }
+  const micPromise = navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
@@ -27,6 +30,20 @@ export async function requestMicrophone(): Promise<MediaStream> {
     },
     video: false,
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      micPromise,
+      new Promise<MediaStream>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("마이크 권한 요청 시간 초과 — 브라우저에서 마이크를 허용해 주세요")),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function playBeep(frequency = 880, durationMs = 120, gain = 0.08): Promise<void> {
