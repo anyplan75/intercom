@@ -25,8 +25,13 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+xcuserdata/
+*.xcuserstate
+DerivedData/
 
 # 실행 파일·산출물
 EXE/
 coverage/
 .turbo/
+apps/ios/*.xcworkspace/xcuserdata/
+apps/ios/Intercom.xcodeproj/project.xcworkspace/xcuserdata/
