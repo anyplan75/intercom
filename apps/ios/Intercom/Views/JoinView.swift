@@ -1,0 +1,168 @@
+import SwiftUI
+
+struct JoinView: View {
+    @EnvironmentObject private var controller: IntercomController
+    @State private var serverURL: String = Self.defaultServerURL()
+    @State private var roomId: String = ""
+    @State private var nickname: String = ""
+    @State private var role: IntercomRole = .camera
+    @State private var channel: ChannelId = .ALL
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("SMART INTERCOM")
+                        .font(.caption)
+                        .tracking(2)
+                        .foregroundStyle(IntercomTheme.muted)
+                    Text("스마트인터컴")
+                        .font(.largeTitle.weight(.semibold))
+                        .foregroundStyle(IntercomTheme.text)
+                    Text("방 번호·역할·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.")
+                        .font(.subheadline)
+                        .foregroundStyle(IntercomTheme.muted)
+                }
+
+                card {
+                    field("서버 URL", text: $serverURL, prompt: "http://192.168.0.10:3100")
+                    field("방 번호", text: $roomId, prompt: "ABCD")
+                        .textInputAutocapitalization(.characters)
+                        .onChange(of: roomId) { newValue in
+                            roomId = newValue.uppercased()
+                        }
+                    field("닉네임", text: $nickname, prompt: "CAM1")
+
+                    HStack(spacing: 12) {
+                        labeled("역할") {
+                            Picker("역할", selection: $role) {
+                                ForEach(IntercomRole.allCases) { item in
+                                    Text(item.label).tag(item)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(IntercomTheme.text)
+                        }
+                        labeled("채널") {
+                            Picker("채널", selection: $channel) {
+                                ForEach(ChannelId.allCases) { item in
+                                    Text(item.rawValue).tag(item)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(IntercomTheme.text)
+                        }
+                    }
+
+                    if let error = controller.errorMessage {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(Color.red.opacity(0.9))
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    Button {
+                        Task {
+                            await controller.join(
+                                JoinFormValues(
+                                    serverURL: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                                    roomId: roomId,
+                                    nickname: nickname,
+                                    role: role,
+                                    channel: channel
+                                )
+                            )
+                        }
+                    } label: {
+                        Text(controller.joining ? "입장 중…" : "입장 (마이크 허용)")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .background(canSubmit ? IntercomTheme.accent : IntercomTheme.line)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .disabled(!canSubmit)
+                }
+            }
+            .padding(20)
+        }
+        .onAppear {
+            if let room = UserDefaults.standard.string(forKey: "pendingRoom"), !room.isEmpty {
+                roomId = room.uppercased()
+                UserDefaults.standard.removeObject(forKey: "pendingRoom")
+            }
+        }
+        .onOpenURL { url in
+            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let room = comps.queryItems?.first(where: { $0.name == "room" })?.value {
+                roomId = room.uppercased()
+                UserDefaults.standard.set(room.uppercased(), forKey: "pendingRoom")
+            }
+        }
+    }
+
+    private var canSubmit: Bool {
+        !controller.joining
+            && !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !roomId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(IntercomTheme.muted)
+            TextField(prompt, text: text)
+                .padding(12)
+                .background(IntercomTheme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(IntercomTheme.line, lineWidth: 1)
+                )
+                .foregroundStyle(IntercomTheme.text)
+        }
+    }
+
+    private func labeled<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(IntercomTheme.muted)
+            content()
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(IntercomTheme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(IntercomTheme.line, lineWidth: 1)
+                )
+        }
+    }
+
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            content()
+        }
+        .padding(16)
+        .background(IntercomTheme.panel.opacity(0.95))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(IntercomTheme.line, lineWidth: 1)
+        )
+    }
+
+    private static func defaultServerURL() -> String {
+        // 시뮬레이터/실기기: 같은 맥미니 호스트를 기본으로. 현장에서는 폼에서 수정.
+        "http://127.0.0.1:3100"
+    }
+}
