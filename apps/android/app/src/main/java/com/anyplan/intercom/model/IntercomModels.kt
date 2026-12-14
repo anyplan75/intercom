@@ -7,7 +7,8 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
     AUDIO("audio", "음향", 0xFFF59E0B),
     VIDEO("video", "영상", 0xFF22C55E),
     LIGHTING("lighting", "조명", 0xFFA78BFA),
-    FLOOR("floor", "진행", 0xFF3D8BFF);
+    FLOOR("floor", "진행", 0xFF3D8BFF),
+    GUEST("guest", "게스트", 0xFF94A3B8);
 
     val defaultChannel: ChannelId
         get() = when (this) {
@@ -16,11 +17,14 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
             VIDEO -> ChannelId.VIDEO
             LIGHTING -> ChannelId.LIGHT
             FLOOR -> ChannelId.FLOOR
+            GUEST -> ChannelId.ALL
         }
 
+    val isCrew: Boolean get() = this != GUEST
     val canControlAllCall: Boolean get() = this == LEAD
     val canControlTally: Boolean get() = this == LEAD
     val isTallyTarget: Boolean get() = this == VIDEO
+    val canSetVoiceAccess: Boolean get() = this == LEAD
 
     companion object {
         fun fromWire(value: String): IntercomRole = when (value) {
@@ -29,8 +33,19 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
             "video", "camera" -> VIDEO
             "lighting" -> LIGHTING
             "floor" -> FLOOR
+            "guest", "observer" -> GUEST
             else -> VIDEO
         }
+    }
+}
+
+enum class VoiceAccess(val wire: String) {
+    VOICE("voice"),
+    CAPTION("caption");
+
+    companion object {
+        fun fromWire(value: String?): VoiceAccess =
+            if (value == "voice") VOICE else CAPTION
     }
 }
 
@@ -113,6 +128,7 @@ enum class MacroId(val wire: String, val label: String) {
             IntercomRole.VIDEO -> listOf(ROLLING, CUT, ANGLE_FIX, COMING)
             IntercomRole.LIGHTING -> listOf(LIGHTS_UP, LIGHTS_DOWN, BLACKOUT, GO)
             IntercomRole.FLOOR -> listOf(ANNOUNCE, SEATS, CUE_WAIT, GO)
+            IntercomRole.GUEST -> emptyList()
         }
     }
 }
@@ -127,6 +143,11 @@ object ClientEvents {
     const val ALL_CALL_STOP = "all-call:stop"
     const val CAPTION_TEXT = "caption:text"
     const val MACRO_SEND = "macro:send"
+    const val TRANSMIT_TARGET_SET = "transmit-target:set"
+    const val VOICE_ACCESS_SET = "voice-access:set"
+    const val VOICE_CLIP_ENQUEUE = "voice-clip:enqueue"
+    const val VOICE_CLIP_CANCEL = "voice-clip:cancel"
+    const val VOICE_CLIP_ENDED = "voice-clip:ended"
     const val CALL_PING = "call:ping"
     const val SIGNAL_OFFER = "signal:offer"
     const val SIGNAL_ANSWER = "signal:answer"
@@ -147,6 +168,10 @@ object ServerEvents {
     const val SIGNAL_OFFER = "signal:offer"
     const val SIGNAL_ANSWER = "signal:answer"
     const val SIGNAL_ICE = "signal:ice"
+    const val VOICE_QUEUE_STATE = "voice-queue:state"
+    const val VOICE_CLIP_GRANT = "voice-clip:grant"
+    const val VOICE_CLIP_PLAYING = "voice-clip:playing"
+    const val VOICE_CLIP_STOP = "voice-clip:stop"
     const val ERROR = "error"
 }
 
@@ -172,7 +197,9 @@ data class RoomParticipant(
     val joinedAt: String,
     val isHost: Boolean,
     /** 총괄 송신 대상: all | lead | audio | video | lighting | floor */
-    val transmitTarget: String = "all"
+    val transmitTarget: String = "all",
+    /** 게스트 음성 권한. 감독은 항상 voice */
+    val voiceAccess: VoiceAccess = VoiceAccess.VOICE
 )
 
 data class RoomState(

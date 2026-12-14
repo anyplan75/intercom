@@ -95,6 +95,8 @@ export class WebRtcMesh {
   private participants = new Map<string, RoomParticipant>();
   private transmitEnabled = false;
   private muted = false;
+  /** 큐 클립 송출 중이면 마이크 대신 이 트랙을 내보냄 */
+  private outboundOverride: MediaStreamTrack | null = null;
   private destroyed = false;
   private badgePoll: ReturnType<typeof setInterval> | null = null;
 
@@ -142,8 +144,39 @@ export class WebRtcMesh {
     this.syncAllSenderEnabled();
   }
 
+  /** 음성 큐 슬롯 송출: 클립 트랙으로 교체. null이면 마이크 복귀 */
+  async setOutboundOverride(track: MediaStreamTrack | null): Promise<void> {
+    this.outboundOverride = track;
+    await this.applyOutboundTrack();
+    this.syncAllSenderEnabled();
+  }
+
+  private async applyOutboundTrack(): Promise<void> {
+    const track =
+      this.outboundOverride || this.localStream?.getAudioTracks()[0] || null;
+    for (const link of this.links.values()) {
+      const sender = link.pc.getSenders().find((s) => !s.track || s.track.kind === "audio");
+      if (sender) {
+        try {
+          await sender.replaceTrack(track);
+        } catch {
+          /* ignore */
+        }
+      } else if (track && this.localStream) {
+        link.pc.addTrack(track, this.localStream);
+      }
+    }
+  }
+
   private syncAllSenderEnabled(): void {
-    const live = this.transmitEnabled && !this.muted;
+    const live = (this.transmitEnabled || Boolean(this.outboundOverride)) && !this.muted;
+    if (this.outboundOverride) {
+      this.outboundOverride.enabled = live;
+      for (const track of this.localStream?.getAudioTracks() || []) {
+        track.enabled = false;
+      }
+      return;
+    }
     for (const track of this.localStream?.getAudioTracks() || []) {
       track.enabled = live;
     }
@@ -209,9 +242,9 @@ export class WebRtcMesh {
   }
 
   private syncLocalTracks(pc: RTCPeerConnection): void {
-    if (!this.localStream) return;
-    const audioTrack = this.localStream.getAudioTracks()[0];
-    if (!audioTrack) return;
+    const audioTrack =
+      this.outboundOverride || this.localStream?.getAudioTracks()[0];
+    if (!audioTrack || !this.localStream) return;
     const sender = pc.getSenders().find((s) => s.track?.kind === "audio");
     if (sender) {
       void sender.replaceTrack(audioTrack);
@@ -253,6 +286,7 @@ export class WebRtcMesh {
         joinedAt: new Date().toISOString(),
         isHost: false,
         transmitTarget: "all" as const,
+        voiceAccess: "voice" as const,
       };
       await this.ensurePeer(remote);
       link = this.links.get(fromPeerId);

@@ -9,6 +9,7 @@ import com.anyplan.intercom.model.RoomParticipant
 import com.anyplan.intercom.model.RoomState
 import com.anyplan.intercom.model.ServerEvents
 import com.anyplan.intercom.model.TallyState
+import com.anyplan.intercom.model.VoiceAccess
 import io.socket.client.IO
 import io.socket.client.Socket
 import kotlinx.coroutines.TimeoutCancellationException
@@ -286,17 +287,24 @@ class SignalingClient {
 
     private fun parsePeer(obj: JSONObject?): RoomParticipant? {
         if (obj == null) return null
+        val role = IntercomRole.fromWire(obj.optString("role"))
+        val access = if (role.isCrew) {
+            VoiceAccess.VOICE
+        } else {
+            VoiceAccess.fromWire(obj.optString("voiceAccess", "caption"))
+        }
         return RoomParticipant(
             peerId = obj.optString("peerId"),
             socketId = obj.optString("socketId"),
             nickname = obj.optString("nickname"),
-            role = IntercomRole.fromWire(obj.optString("role")),
+            role = role,
             channel = ChannelId.fromWire(obj.optString("channel")),
             muted = obj.optBoolean("muted", false),
             tally = TallyState.fromWire(obj.optString("tally")),
             joinedAt = obj.optString("joinedAt"),
             isHost = obj.optBoolean("isHost", false),
-            transmitTarget = obj.optString("transmitTarget", "all").ifBlank { "all" }
+            transmitTarget = obj.optString("transmitTarget", "all").ifBlank { "all" },
+            voiceAccess = access
         )
     }
 }

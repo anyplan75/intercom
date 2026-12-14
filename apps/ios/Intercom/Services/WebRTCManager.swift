@@ -321,6 +321,9 @@ final class WebRTCManager: NSObject, ObservableObject {
 
     private func shouldHear(self: RoomParticipant, remote: RoomParticipant) -> Bool {
         if remote.muted { return false }
+        // 게스트 자막만이면 음성 수신·발신 게이트
+        if !self.role.isCrew && self.voiceAccess != .voice { return false }
+        if !remote.role.isCrew && remote.voiceAccess != .voice { return false }
         if allCallActive { return true }
         if self.channel == .ALL || remote.channel == .ALL { return true }
         return self.channel == remote.channel

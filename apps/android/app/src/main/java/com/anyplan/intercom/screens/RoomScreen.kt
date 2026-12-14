@@ -77,6 +77,7 @@ fun RoomScreen(controller: IntercomController) {
     var showQr by remember { mutableStateOf(false) }
     var showTally by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showStageMonitor by remember { mutableStateOf(false) }
 
     val me = self
     val state = room
@@ -84,7 +85,11 @@ fun RoomScreen(controller: IntercomController) {
 
     val bg = when (me.tally) {
         TallyState.PREVIEW -> InkPreview.copy(alpha = 0.08f)
-        TallyState.PROGRAM -> InkProgram.c    Column(
+        TallyState.PROGRAM -> InkProgram.copy(alpha = 0.08f)
+        else -> InkBg
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
@@ -106,6 +111,7 @@ fun RoomScreen(controller: IntercomController) {
             }
             ConnectionBadgeChip(overallBadge)
             Spacer(modifier = Modifier.width(6.dp))
+            SecondaryTextButton("모니터") { showStageMonitor = true }
             SecondaryTextButton(if (showMore) "닫기" else "기타") { showMore = !showMore }
             SecondaryTextButton("나가기") { controller.leave() }
         }
@@ -367,6 +373,61 @@ fun RoomScreen(controller: IntercomController) {
             }
         )
     }
+
+    if (showStageMonitor) {
+        StageMonitorDialog(
+            roomId = state.roomId,
+            captions = captions,
+            interim = interim,
+            selfRole = me.role,
+            selfNickname = me.nickname,
+            onClose = { showStageMonitor = false }
+        )
+    }
+}
+
+@Composable
+private fun StageMonitorDialog(
+    roomId: String,
+    captions: List<com.anyplan.intercom.model.CaptionLine>,
+    interim: String,
+    selfRole: IntercomRole,
+    selfNickname: String,
+    onClose: () -> Unit
+) {
+    val latestText = interim.ifBlank {
+        captions.firstOrNull { !it.interim }?.text.orEmpty()
+    }
+    val latestNick = if (interim.isNotBlank()) selfNickname else captions.firstOrNull { !it.interim }?.nickname.orEmpty()
+    val latestRole = if (interim.isNotBlank()) selfRole else captions.firstOrNull { !it.interim }?.role ?: selfRole
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            Button(onClick = onClose) { Text("모니터 종료") }
+        },
+        title = { Text("Stage Monitor · ROOM $roomId") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (latestText.isBlank()) {
+                    Text("자막 대기 중", color = InkMuted, fontSize = 20.sp)
+                } else {
+                    Text(
+                        "[${latestRole.label}] $latestNick",
+                        color = Color(latestRole.colorHex),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        latestText,
+                        color = Color(latestRole.colorHex),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 28.sp
+                    )
+                }
+            }
+        },
+        containerColor = InkBg
+    )
 }
 
 @Composable

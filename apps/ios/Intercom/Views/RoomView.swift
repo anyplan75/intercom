@@ -6,6 +6,7 @@ struct RoomView: View {
     @State private var showQR = false
     @State private var showTally = false
     @State private var showMore = false
+    @State private var showStageMonitor = false
 
     var body: some View {
         GeometryReader { geo in
@@ -52,6 +53,10 @@ struct RoomView: View {
             TallySheet()
                 .environmentObject(controller)
         }
+        .fullScreenCover(isPresented: $showStageMonitor) {
+            StageMonitorView(onClose: { showStageMonitor = false })
+                .environmentObject(controller)
+        }
     }
 
     private var header: some View {
@@ -66,6 +71,8 @@ struct RoomView: View {
             }
             Spacer()
             ConnectionBadgeView(badge: controller.webrtc.overallBadge)
+            Button("모니터") { showStageMonitor = true }
+                .buttonStyle(SecondaryButtonStyle())
             Button(showMore ? "닫기" : "기타") { showMore.toggle() }
                 .buttonStyle(SecondaryButtonStyle())
             Button("나가기") { controller.leave() }

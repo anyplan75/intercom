@@ -3,8 +3,10 @@
 import {
   CHANNEL_LABELS,
   ROLE_LABELS,
+  isCrewRole,
   type ConnectionBadge,
   type RoomParticipant,
+  type VoiceAccess,
 } from "@intercom/types";
 import { ConnectionBadgeView } from "./ConnectionBadgeView";
 
@@ -18,6 +20,8 @@ export function ParticipantDrawer({
   callFlashPeerId,
   onVolume,
   onCall,
+  canSetVoiceAccess = false,
+  onVoiceAccess,
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,6 +32,8 @@ export function ParticipantDrawer({
   callFlashPeerId: string | null;
   onVolume: (peerId: string, volume: number) => void;
   onCall: (peerId: string) => void;
+  canSetVoiceAccess?: boolean;
+  onVoiceAccess?: (peerId: string, access: VoiceAccess) => void;
 }) {
   if (!open) return null;
 
@@ -66,6 +72,11 @@ export function ParticipantDrawer({
                     <p className="text-xs text-ink-muted">
                       {ROLE_LABELS[p.role]} · {CHANNEL_LABELS[p.channel]}
                       {p.muted ? " · 뮤트" : ""}
+                      {!isCrewRole(p.role)
+                        ? p.voiceAccess === "voice"
+                          ? " · 음성+자막"
+                          : " · 자막만"
+                        : ""}
                     </p>
                   </div>
                   {!isSelf && badges[p.peerId] ? (
@@ -75,6 +86,32 @@ export function ParticipantDrawer({
 
                 {!isSelf ? (
                   <div className="space-y-2">
+                    {canSetVoiceAccess && !isCrewRole(p.role) && onVoiceAccess ? (
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold ${
+                            p.voiceAccess === "voice"
+                              ? "bg-ink-accent text-white"
+                              : "border border-ink-line"
+                          }`}
+                          onClick={() => onVoiceAccess(p.peerId, "voice")}
+                        >
+                          음성+자막
+                        </button>
+                        <button
+                          type="button"
+                          className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold ${
+                            p.voiceAccess !== "voice"
+                              ? "bg-ink-accent text-white"
+                              : "border border-ink-line"
+                          }`}
+                          onClick={() => onVoiceAccess(p.peerId, "caption")}
+                        >
+                          자막만
+                        </button>
+                      </div>
+                    ) : null}
                     <label className="flex items-center gap-2 text-xs text-ink-muted">
                       볼륨
                       <input

@@ -23,6 +23,7 @@
 		C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */; };
 		DAE3A905A16E56F565BE4348 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */; };
 		E7E45415003FF7C91CAC3CF9 /* SocketIO in Frameworks */ = {isa = PBXBuildFile; productRef = 26EB586B91DF002FB136BE56 /* SocketIO */; };
+		EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF7A985011B57F91435B832 /* StageMonitorView.swift */; };
 		F208589B460757DC978EFD4A /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 0BBB6B2187DA2467FFFB6BA4 /* WebRTC */; };
 /* End PBXBuildFile section */
 
@@ -43,6 +44,7 @@
 		B26967FD02FB4032AAB1CE3A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomModels.swift; sourceTree = "<group>"; };
+		FCF7A985011B57F91435B832 /* StageMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMonitorView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +90,7 @@
 				6014CB8774C112CEA4E93983 /* JoinView.swift */,
 				8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */,
 				0960AFA3A89CA65FD2A40C69 /* RoomView.swift */,
+				FCF7A985011B57F91435B832 /* StageMonitorView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -227,6 +230,7 @@
 				0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */,
 				7953F939A109F19AED95646A /* SignalingClient.swift in Sources */,
 				C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */,
+				EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */,
 				B40120F1AA64B7E271E7B8A6 /* WebRTCManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

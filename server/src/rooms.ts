@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   canControlAllCall,
   canControlTally,
+  canReceiveVoice,
   canSetTransmitTarget,
+  canSetVoiceAccess,
+  isCrewRole,
   matchesTransmitTarget,
   type ChannelId,
   type IntercomRole,
@@ -10,7 +13,9 @@ import {
   type RoomState,
   type TallyState,
   type TransmitTarget,
+  type VoiceAccess,
 } from "@intercom/types";
+import { voiceQueue } from "./voiceQueue";
 
 interface RoomRecord {
   roomId: string;
@@ -113,6 +118,7 @@ class RoomStore {
       this.socketToPeer.delete(prev.socketId);
     }
 
+    const defaultAccess: VoiceAccess = isCrewRole(role) ? "voice" : "caption";
     const peer: RoomParticipant = {
       peerId,
       socketId,
@@ -124,6 +130,11 @@ class RoomStore {
       joinedAt: prev?.joinedAt || new Date().toISOString(),
       isHost: false,
       transmitTarget: prev?.transmitTarget || "all",
+      voiceAccess: isCrewRole(role)
+        ? "voice"
+        : prev?.role === role
+          ? prev.voiceAccess || defaultAccess
+          : defaultAccess,
     };
 
     room.peers.set(peerId, peer);
@@ -150,10 +161,12 @@ class RoomStore {
       room.allCallActive = false;
       room.allCallByPeerId = null;
     }
+    voiceQueue.peerLeft(room.roomId, peer.peerId);
     refreshHostFlags(room);
 
     const state = toState(room);
     if (room.peers.size === 0) {
+      voiceQueue.clearRoom(room.roomId);
       this.rooms.delete(room.roomId);
     }
     return { peer, room: state };
@@ -184,7 +197,26 @@ class RoomStore {
     return ctx.peer;
   }
 
-  /** 총괄 송신 대상에 맞는 다른 피어 소켓 ID 목록 */
+  setVoiceAccess(
+    socketId: string,
+    targetPeerId: string,
+    access: VoiceAccess,
+  ): { actor: RoomParticipant; target: RoomParticipant } | { error: string } {
+    const ctx = this.getBySocket(socketId);
+    if (!ctx) return { error: "not_in_room" };
+    if (!canSetVoiceAccess(ctx.peer.role)) return { error: "forbidden" };
+    const target = ctx.room.peers.get(targetPeerId);
+    if (!target) return { error: "missing_peer" };
+    if (isCrewRole(target.role)) {
+      // 감독 그룹은 항상 음성
+      target.voiceAccess = "voice";
+      return { actor: ctx.peer, target };
+    }
+    target.voiceAccess = access;
+    return { actor: ctx.peer, target };
+  }
+
+  /** 총괄 송신 대상에 맞는 다른 피어 소켓 ID 목록 (자막·상용구) */
   reachableSocketIds(socketId: string): string[] {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return [];
@@ -192,6 +224,35 @@ class RoomStore {
     for (const peer of ctx.room.peers.values()) {
       if (peer.peerId === ctx.peer.peerId) continue;
       if (!matchesTransmitTarget(ctx.peer, peer.role, ctx.room.allCallActive)) continue;
+      out.push(peer.socketId);
+    }
+    return out;
+  }
+
+  /**
+   * 음성 클립/라이브 청취 대상.
+   * 감독끼리 기본 + 게스트는 voiceAccess=voice 일 때만.
+   * 채널·총괄 송신 대상도 적용.
+   */
+  voiceReachableSocketIds(fromPeerId: string, roomId: string): string[] {
+    const room = this.rooms.get(roomId);
+    if (!room) return [];
+    const sender = room.peers.get(fromPeerId);
+    if (!sender) return [];
+    const out: string[] = [];
+    for (const peer of room.peers.values()) {
+      if (peer.peerId === sender.peerId) continue;
+      if (!canReceiveVoice(sender, peer)) continue;
+      if (!matchesTransmitTarget(sender, peer.role, room.allCallActive)) continue;
+      if (!room.allCallActive) {
+        if (
+          sender.channel !== "ALL" &&
+          peer.channel !== "ALL" &&
+          sender.channel !== peer.channel
+        ) {
+          continue;
+        }
+      }
       out.push(peer.socketId);
     }
     return out;

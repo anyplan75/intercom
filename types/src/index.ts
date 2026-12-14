@@ -9,8 +9,35 @@
  * - audio(음향) ← 유지
  * - video(영상) ← 옛 camera
  * - lighting(조명) · floor(진행) ← 신규
+ * - guest(게스트) ← 감독 그룹 외. 기본은 자막만, 총괄이 음성+자막 허용 가능
  */
-export type IntercomRole = "lead" | "audio" | "video" | "lighting" | "floor";
+export type IntercomRole = "lead" | "audio" | "video" | "lighting" | "floor" | "guest";
+
+/** 감독(크루) 역할 — 서로 음성 기본 */
+export const CREW_ROLES: readonly IntercomRole[] = [
+  "lead",
+  "audio",
+  "video",
+  "lighting",
+  "floor",
+];
+
+export function isCrewRole(role: IntercomRole): boolean {
+  return role !== "guest";
+}
+
+/**
+ * 게스트 청취/발화 권한 (총괄이 설정)
+ * - voice: 음성+자막
+ * - caption: 자막만
+ * 감독 역할은 항상 voice로 취급
+ */
+export type VoiceAccess = "voice" | "caption";
+
+/** 로컬 녹음 클립 길이 상한(ms). 5~10초 권장 범위의 기본 8초 */
+export const VOICE_CLIP_MAX_MS = 8000;
+export const VOICE_CLIP_MIN_MS = 400;
+export const VOICE_QUEUE_MAX = 30;
 
 /** 음성 채널 — 역할 그룹에 맞춤 (CAM→VIDEO, STAGE→FLOOR 레거시 허용) */
 export type ChannelId = "ALL" | "VIDEO" | "AUDIO" | "LIGHT" | "FLOOR";
@@ -96,6 +123,8 @@ export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
   lighting: ["lights_up", "lights_down", "blackout", "go"],
   /** 진행: 안내·착석·큐·고 */
   floor: ["announce", "seats", "cue_wait", "go"],
+  /** 게스트: 상용구 없음(자막만/허용 시 음성 큐) */
+  guest: [],
 };
 
 /** @deprecated 역할별 목록만 사용. 빈 배열 유지(구코드 호환) */
@@ -112,6 +141,7 @@ export const ROLE_LABELS: Record<IntercomRole, string> = {
   video: "영상",
   lighting: "조명",
   floor: "진행",
+  guest: "게스트",
 };
 
 export const CHANNEL_LABELS: Record<ChannelId, string> = {
@@ -129,6 +159,7 @@ export const DEFAULT_CHANNEL_BY_ROLE: Record<IntercomRole, ChannelId> = {
   video: "VIDEO",
   lighting: "LIGHT",
   floor: "FLOOR",
+  guest: "ALL",
 };
 
 /** 옛 wire → 새 역할 (충돌 없이 정리) */
@@ -138,9 +169,11 @@ const ROLE_ALIASES: Record<string, IntercomRole> = {
   video: "video",
   lighting: "lighting",
   floor: "floor",
+  guest: "guest",
   director: "lead",
   switcher: "lead",
   camera: "video",
+  observer: "guest",
 };
 
 const CHANNEL_ALIASES: Record<string, ChannelId> = {
@@ -189,6 +222,7 @@ export const ROLE_ORDER: readonly IntercomRole[] = [
   "video",
   "lighting",
   "floor",
+  "guest",
 ];
 
 /** 그룹별 색 (자막·모니터 배지) */
@@ -198,6 +232,7 @@ export const ROLE_COLORS: Record<IntercomRole, string> = {
   video: "#22C55E",
   lighting: "#A78BFA",
   floor: "#3D8BFF",
+  guest: "#94A3B8",
 };
 
 /**
@@ -215,6 +250,7 @@ export const TRANSMIT_TARGET_LABELS: Record<TransmitTarget, string> = {
   video: "영상",
   lighting: "조명",
   floor: "진행",
+  guest: "게스트",
 };
 
 export const TRANSMIT_TARGET_ORDER: readonly TransmitTarget[] = [
@@ -224,10 +260,43 @@ export const TRANSMIT_TARGET_ORDER: readonly TransmitTarget[] = [
   "video",
   "lighting",
   "floor",
+  "guest",
 ];
 
 export function canSetTransmitTarget(role: IntercomRole): boolean {
   return role === "lead";
+}
+
+/** 게스트 음성권한 설정 — 총괄만 */
+export function canSetVoiceAccess(role: IntercomRole): boolean {
+  return role === "lead";
+}
+
+export function normalizeVoiceAccess(
+  raw: string | undefined | null,
+): VoiceAccess | null {
+  if (raw === "voice" || raw === "caption") return raw;
+  return null;
+}
+
+/** 이 피어가 음성 큐에 올릴 수 있는지 */
+export function canEnqueueVoice(
+  peer: Pick<RoomParticipant, "role" | "voiceAccess" | "muted">,
+): boolean {
+  if (peer.muted) return false;
+  if (isCrewRole(peer.role)) return true;
+  return (peer.voiceAccess ?? "caption") === "voice";
+}
+
+/** 수신자가 발신자 음성을 들을 수 있는지(채널·송신대상 이전 단계) */
+export function canReceiveVoice(
+  sender: Pick<RoomParticipant, "role" | "voiceAccess">,
+  receiver: Pick<RoomParticipant, "role" | "voiceAccess">,
+): boolean {
+  const senderOk = isCrewRole(sender.role) || (sender.voiceAccess ?? "caption") === "voice";
+  if (!senderOk) return false;
+  if (isCrewRole(receiver.role)) return true;
+  return (receiver.voiceAccess ?? "caption") === "voice";
 }
 
 export function normalizeTransmitTarget(
@@ -295,6 +364,11 @@ export interface RoomParticipant {
    * 총괄이 아니면 보통 all이며 라우팅에 쓰이지 않음.
    */
   transmitTarget: TransmitTarget;
+  /**
+   * 음성 권한. 감독(크루)는 항상 voice.
+   * 게스트 기본 caption(자막만). 총괄이 voice로 올리면 음성+자막.
+   */
+  voiceAccess: VoiceAccess;
 }
 
 export interface RoomState {
@@ -319,6 +393,14 @@ export const ServerEvents = {
   signalOffer: "signal:offer",
   signalAnswer: "signal:answer",
   signalIce: "signal:ice",
+  /** 방 음성 큐 상태(대기 목록·재생 중) */
+  voiceQueueState: "voice-queue:state",
+  /** 슬롯 획득 — 발신자가 WebRTC로 클립 송출 시작 */
+  voiceClipGrant: "voice-clip:grant",
+  /** 재생 중 클립 메타(전원/청취 가능 인원) */
+  voiceClipPlaying: "voice-clip:playing",
+  /** 끼어들기·취소·종료로 슬롯 회수 */
+  voiceClipStop: "voice-clip:stop",
   error: "error",
 } as const;
 
@@ -334,6 +416,14 @@ export const ClientEvents = {
   captionText: "caption:text",
   macroSend: "macro:send",
   transmitTargetSet: "transmit-target:set",
+  /** 게스트 음성권한(총괄) */
+  voiceAccessSet: "voice-access:set",
+  /** 로컬 녹음 클립 큐 등록 */
+  voiceClipEnqueue: "voice-clip:enqueue",
+  /** 대기 중 클립 취소 */
+  voiceClipCancel: "voice-clip:cancel",
+  /** 발신자 송출 종료 알림 */
+  voiceClipEnded: "voice-clip:ended",
   callPing: "call:ping",
   signalOffer: "signal:offer",
   signalAnswer: "signal:answer",
@@ -376,6 +466,27 @@ export interface MacroSendPayload {
 
 export interface TransmitTargetSetPayload {
   target: TransmitTarget;
+}
+
+export interface VoiceAccessSetPayload {
+  targetPeerId: string;
+  access: VoiceAccess;
+}
+
+/** 로컬 녹음 후 큐 등록 — audio는 base64(짧은 클립) */
+export interface VoiceClipEnqueuePayload {
+  mimeType: string;
+  durationMs: number;
+  /** base64 (data URL prefix 없이) */
+  audioBase64: string;
+}
+
+export interface VoiceClipCancelPayload {
+  clipId: string;
+}
+
+export interface VoiceClipEndedPayload {
+  clipId: string;
 }
 
 export interface CallPingPayload {
@@ -491,4 +602,47 @@ export interface AllCallBroadcast {
   byPeerId: string;
   nickname: string;
   room: RoomState;
+}
+
+/** 큐에 보이는 클립 한 줄(오디오 본문 제외) */
+export interface VoiceQueueItem {
+  clipId: string;
+  fromPeerId: string;
+  nickname: string;
+  role: IntercomRole;
+  durationMs: number;
+  /** 총괄 우선이면 true */
+  priority: boolean;
+  enqueuedAt: string;
+  /** 대기열에서의 순서(1=다음). 재생 중이면 0 */
+  position: number;
+}
+
+export interface VoiceQueueStateBroadcast {
+  roomId: string;
+  playing: VoiceQueueItem | null;
+  waiting: VoiceQueueItem[];
+}
+
+export interface VoiceClipGrantBroadcast {
+  clipId: string;
+  mimeType: string;
+  durationMs: number;
+  /** 발신자만 받음 — 송출용 오디오 */
+  audioBase64: string;
+}
+
+export interface VoiceClipPlayingBroadcast {
+  clipId: string;
+  fromPeerId: string;
+  nickname: string;
+  role: IntercomRole;
+  durationMs: number;
+  priority: boolean;
+  at: string;
+}
+
+export interface VoiceClipStopBroadcast {
+  clipId: string;
+  reason: "ended" | "cancelled" | "interrupted" | "left";
 }

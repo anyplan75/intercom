@@ -9,6 +9,7 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     case video
     case lighting
     case floor
+    case guest
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         case .video: return "영상"
         case .lighting: return "조명"
         case .floor: return "진행"
+        case .guest: return "게스트"
         }
     }
 
@@ -29,6 +31,7 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         case .video: return "22C55E"
         case .lighting: return "A78BFA"
         case .floor: return "3D8BFF"
+        case .guest: return "94A3B8"
         }
     }
 
@@ -39,12 +42,15 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         case .video: return .VIDEO
         case .lighting: return .LIGHT
         case .floor: return .FLOOR
+        case .guest: return .ALL
         }
     }
 
+    var isCrew: Bool { self != .guest }
     var canControlAllCall: Bool { self == .lead }
     var canControlTally: Bool { self == .lead }
     var isTallyTarget: Bool { self == .video }
+    var canSetVoiceAccess: Bool { self == .lead }
 
     /// types `MACRO_BY_ROLE` 와 동일 — 역할별 핵심만
     var macros: [MacroId] {
@@ -59,6 +65,8 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
             return [.lights_up, .lights_down, .blackout, .go]
         case .floor:
             return [.announce, .seats, .cue_wait, .go]
+        case .guest:
+            return []
         }
     }
 
@@ -70,9 +78,15 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         case "video", "camera": return .video
         case "lighting": return .lighting
         case "floor": return .floor
+        case "guest", "observer": return .guest
         default: return .video
         }
     }
+}
+
+enum VoiceAccess: String, Codable {
+    case voice
+    case caption
 }
 
 enum ChannelId: String, Codable, CaseIterable, Identifiable {
@@ -216,6 +230,11 @@ enum ClientEvents {
     static let allCallStop = "all-call:stop"
     static let captionText = "caption:text"
     static let macroSend = "macro:send"
+    static let transmitTargetSet = "transmit-target:set"
+    static let voiceAccessSet = "voice-access:set"
+    static let voiceClipEnqueue = "voice-clip:enqueue"
+    static let voiceClipCancel = "voice-clip:cancel"
+    static let voiceClipEnded = "voice-clip:ended"
     static let callPing = "call:ping"
     static let signalOffer = "signal:offer"
     static let signalAnswer = "signal:answer"
@@ -236,6 +255,10 @@ enum ServerEvents {
     static let signalOffer = "signal:offer"
     static let signalAnswer = "signal:answer"
     static let signalIce = "signal:ice"
+    static let voiceQueueState = "voice-queue:state"
+    static let voiceClipGrant = "voice-clip:grant"
+    static let voiceClipPlaying = "voice-clip:playing"
+    static let voiceClipStop = "voice-clip:stop"
     static let error = "error"
 }
 
@@ -291,6 +314,8 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
     var isHost: Bool
     /// 총괄 송신 대상: all | lead | audio | video | lighting | floor
     var transmitTarget: String
+    /// 게스트 음성 권한. 감독은 항상 voice
+    var voiceAccess: VoiceAccess
 
     init(
         peerId: String,
@@ -302,7 +327,8 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         tally: TallyState,
         joinedAt: String,
         isHost: Bool,
-        transmitTarget: String = "all"
+        transmitTarget: String = "all",
+        voiceAccess: VoiceAccess = .voice
     ) {
         self.peerId = peerId
         self.socketId = socketId
@@ -314,10 +340,11 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         self.joinedAt = joinedAt
         self.isHost = isHost
         self.transmitTarget = transmitTarget
+        self.voiceAccess = role.isCrew ? .voice : voiceAccess
     }
 
     enum CodingKeys: String, CodingKey {
-        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget
+        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget, voiceAccess
     }
 
     init(from decoder: Decoder) throws {
@@ -332,6 +359,14 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         joinedAt = try c.decode(String.self, forKey: .joinedAt)
         isHost = try c.decode(Bool.self, forKey: .isHost)
         transmitTarget = try c.decodeIfPresent(String.self, forKey: .transmitTarget) ?? "all"
+        let rawAccess = try c.decodeIfPresent(String.self, forKey: .voiceAccess)
+        if role.isCrew {
+            voiceAccess = .voice
+        } else if rawAccess == "voice" {
+            voiceAccess = .voice
+        } else {
+            voiceAccess = .caption
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -346,6 +381,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         try c.encode(joinedAt, forKey: .joinedAt)
         try c.encode(isHost, forKey: .isHost)
         try c.encode(transmitTarget, forKey: .transmitTarget)
+        try c.encode(voiceAccess.rawValue, forKey: .voiceAccess)
     }
 
     var id: String { peerId }
