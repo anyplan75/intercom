@@ -1,0 +1,2 @@
+## Android SDK 경로 예시 (이 파일을 local.properties 로 복사)
+sdk.dir=/opt/homebrew/share/android-commandlinetools

@@ -1,6 +1,6 @@
 # 스마트인터컴 (intercom)
 
-현장용 **WebRTC 음성 인터컴** 모노레포입니다. 시그널링 서버·웹·iOS가 같은 소켓 이벤트 계약을 씁니다.
+현장용 **WebRTC 음성 인터컴** 모노레포입니다. 시그널링 서버·웹·iOS·Android가 같은 소켓 이벤트 계약을 씁니다.
 
 ## 구성
 
@@ -10,6 +10,7 @@
 | `server/` | Express + Socket.IO (`/health`, `/api/ice-config`, 룸 시그널링) |
 | `apps/web/` | Next.js App Router 웹 인터컴 |
 | `apps/ios/` | SwiftUI iOS 16+ 네이티브 |
+| `apps/android/` | Kotlin Compose Android 8.0+(API 26) |
 | `Dockerfile` · `docker-compose.yml` | 서버 컨테이너 |
 
 ## 실행 (서버·웹)
@@ -31,6 +32,17 @@ open Intercom.xcodeproj
 ```
 
 상세: `apps/ios/README.md`
+
+## 실행 (Android)
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+cd apps/android
+./gradlew :app:assembleDebug
+```
+
+상세: `apps/android/README.md` · 통합 테스트: `docs/통합테스트체크리스트.md`
 
 ## 문서
 

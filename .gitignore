@@ -14,6 +14,11 @@ server/.env
 secrets/*
 !secrets/.gitkeep
 !secrets/README.md
+apps/android/local.properties
+apps/android/.gradle/
+apps/android/**/build/
+*.apk
+*.aab
 
 # 로그·OS
 *.log

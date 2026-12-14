@@ -6,4 +6,4 @@
 | --- | --- |
 | `web/` | 2단계 — Next.js 웹 인터컴 |
 | `ios/` | 3단계 — SwiftUI iOS 16+ 네이티브 |
-| `android/` | 본구현 금지 (자리 없음) |
+| `android/` | 4단계 — Kotlin Compose Android 8.0+(API 26) |
