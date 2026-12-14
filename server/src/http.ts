@@ -3,7 +3,7 @@ import cors from "cors";
 import type { HealthResponse } from "@intercom/types";
 import { config } from "./config";
 import { buildIceConfig } from "./ice";
-import { presence } from "./presence";
+import { rooms } from "./rooms";
 
 const startedAt = Date.now();
 
@@ -24,7 +24,8 @@ export function createHttpApp() {
       service: "intercom-server",
       version: config.version,
       uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-      onlineDevices: presence.count(),
+      onlineDevices: rooms.peerCount(),
+      roomCount: rooms.roomCount(),
     };
     res.json(body);
   });

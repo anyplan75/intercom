@@ -1,19 +1,45 @@
 /**
- * 스마트인터컴 — 서버·클라이언트가 같이 쓰는 타입
- * (웹·앱 본구현은 2단계. 지금은 시그널링 서버용 계약만 고정)
+ * 스마트인터컴 — 서버·웹이 같이 쓰는 타입·소켓 이벤트 계약
+ * server/src/types.ts 는 이 패키지를 그대로 다시 내보냅니다.
  */
 
-/** 기기 역할: 호출하는 쪽 / 받는 쪽 / 둘 다 */
-export type DeviceRole = "caller" | "callee" | "both";
+/** 현장 역할 */
+export type IntercomRole = "director" | "switcher" | "camera" | "audio";
 
-/** 온라인으로 등록된 기기 */
-export interface DeviceInfo {
-  deviceId: string;
-  displayName: string;
-  role: DeviceRole;
-  socketId: string;
-  connectedAt: string;
-}
+/** 음성 채널 */
+export type ChannelId = "ALL" | "CAM" | "STAGE";
+
+/** 탈리(카메라 상태): 없음 / 프리뷰 / 프로그램 */
+export type TallyState = "none" | "preview" | "program";
+
+/** ICE 연결 배지 */
+export type ConnectionBadge = "local" | "relay" | "reconnecting";
+
+/** 자막 크기 */
+export type CaptionSize = "sm" | "md" | "lg";
+
+/** 퀵매크로 ID */
+export type MacroId = "cue_wait" | "level_check" | "angle_fix" | "standby";
+
+export const MACRO_LABELS: Record<MacroId, string> = {
+  cue_wait: "큐 대기",
+  level_check: "레벨 확인",
+  angle_fix: "앵글 수정",
+  standby: "잠시 대기",
+};
+
+export const ROLE_LABELS: Record<IntercomRole, string> = {
+  director: "감독",
+  switcher: "스위처",
+  camera: "카메라",
+  audio: "음향",
+};
+
+export const CHANNEL_LABELS: Record<ChannelId, string> = {
+  ALL: "ALL",
+  CAM: "CAM",
+  STAGE: "STAGE",
+};
 
 /** WebRTC ICE 서버 한 줄 */
 export interface IceServer {
@@ -36,42 +62,60 @@ export interface HealthResponse {
   version: string;
   uptimeSec: number;
   onlineDevices: number;
+  roomCount: number;
 }
 
-/** 통화(세션) 상태 */
-export type CallState = "ringing" | "active" | "ended";
-
-export interface CallSession {
-  callId: string;
-  fromDeviceId: string;
-  toDeviceId: string;
-  state: CallState;
-  createdAt: string;
+/** 방에 있는 참가자 */
+export interface RoomParticipant {
+  peerId: string;
+  socketId: string;
+  nickname: string;
+  role: IntercomRole;
+  channel: ChannelId;
+  muted: boolean;
+  tally: TallyState;
+  joinedAt: string;
+  /** 이 피어가 룸 호스트(첫 입장 또는 감독 우선)이면 true */
+  isHost: boolean;
 }
 
-/** Socket.IO: 서버 → 클라 이벤트 이름 */
+export interface RoomState {
+  roomId: string;
+  hostPeerId: string | null;
+  allCallActive: boolean;
+  participants: RoomParticipant[];
+}
+
+/** Socket.IO: 서버 → 클라 */
 export const ServerEvents = {
-  deviceList: "device:list",
-  deviceJoined: "device:joined",
-  deviceLeft: "device:left",
-  callIncoming: "call:incoming",
-  callAccepted: "call:accepted",
-  callRejected: "call:rejected",
-  callEnded: "call:ended",
+  roomState: "room:state",
+  peerJoined: "peer:joined",
+  peerLeft: "peer:left",
+  peerUpdated: "peer:updated",
+  hostChanged: "host:changed",
+  allCallStarted: "all-call:started",
+  allCallStopped: "all-call:stopped",
+  captionText: "caption:text",
+  macro: "macro:event",
+  callPing: "call:ping",
   signalOffer: "signal:offer",
   signalAnswer: "signal:answer",
   signalIce: "signal:ice",
   error: "error",
 } as const;
 
-/** Socket.IO: 클라 → 서버 이벤트 이름 */
+/** Socket.IO: 클라 → 서버 */
 export const ClientEvents = {
-  register: "device:register",
-  listDevices: "device:list-request",
-  callInvite: "call:invite",
-  callAccept: "call:accept",
-  callReject: "call:reject",
-  callEnd: "call:end",
+  roomJoin: "room:join",
+  roomLeave: "room:leave",
+  channelSet: "channel:set",
+  muteSet: "mute:set",
+  tallySet: "tally:set",
+  allCallStart: "all-call:start",
+  allCallStop: "all-call:stop",
+  captionText: "caption:text",
+  macroSend: "macro:send",
+  callPing: "call:ping",
   signalOffer: "signal:offer",
   signalAnswer: "signal:answer",
   signalIce: "signal:ice",
@@ -80,37 +124,52 @@ export const ClientEvents = {
 export type ServerEventName = (typeof ServerEvents)[keyof typeof ServerEvents];
 export type ClientEventName = (typeof ClientEvents)[keyof typeof ClientEvents];
 
-export interface DeviceRegisterPayload {
-  deviceId: string;
-  displayName: string;
-  role?: DeviceRole;
+export interface RoomJoinPayload {
+  roomId: string;
+  nickname: string;
+  role: IntercomRole;
+  channel: ChannelId;
+  /** 클라이언트가 유지하는 안정 peerId (재연결용). 없으면 서버가 발급 */
+  peerId?: string;
 }
 
-export interface CallInvitePayload {
-  toDeviceId: string;
-  callId?: string;
+export interface ChannelSetPayload {
+  channel: ChannelId;
 }
 
-export interface CallIdPayload {
-  callId: string;
+export interface MuteSetPayload {
+  muted: boolean;
+}
+
+export interface TallySetPayload {
+  targetPeerId: string;
+  tally: TallyState;
+}
+
+export interface CaptionTextPayload {
+  text: string;
+  interim: boolean;
+}
+
+export interface MacroSendPayload {
+  macroId: MacroId;
+}
+
+export interface CallPingPayload {
+  toPeerId: string;
 }
 
 export interface SignalOfferPayload {
-  callId: string;
+  toPeerId: string;
   sdp: string;
 }
 
 export interface SignalAnswerPayload {
-  callId: string;
+  toPeerId: string;
   sdp: string;
 }
 
-export interface SignalIcePayload {
-  callId: string;
-  candidate: RTCIceCandidateInit | null;
-}
-
-/** 브라우저 RTCIceCandidateInit 과 동일한 최소 형태(노드에도 쓰려고 복제) */
+/** 브라우저 RTCIceCandidateInit 과 동일한 최소 형태 */
 export interface RTCIceCandidateInit {
   candidate?: string;
   sdpMid?: string | null;
@@ -118,19 +177,93 @@ export interface RTCIceCandidateInit {
   usernameFragment?: string | null;
 }
 
+export interface SignalIcePayload {
+  toPeerId: string;
+  candidate: RTCIceCandidateInit | null;
+}
+
 export interface SocketErrorPayload {
   code: string;
   message: string;
 }
 
-/** 등록 성공 ack */
-export interface RegisterAck {
+export interface RoomJoinAck {
   ok: true;
-  device: DeviceInfo;
-  devices: DeviceInfo[];
+  self: RoomParticipant;
+  room: RoomState;
 }
 
-export interface CallInviteAck {
+export interface OkAck {
   ok: true;
-  call: CallSession;
+}
+
+export interface FailAck {
+  ok: false;
+  code: string;
+  message: string;
+}
+
+export type Ack<T> = T | FailAck;
+
+/** 서버가 피어에게 넘기는 캡션 이벤트 */
+export interface CaptionBroadcast {
+  fromPeerId: string;
+  nickname: string;
+  text: string;
+  interim: boolean;
+  at: string;
+}
+
+export interface MacroBroadcast {
+  fromPeerId: string;
+  nickname: string;
+  macroId: MacroId;
+  label: string;
+  at: string;
+}
+
+export interface CallPingBroadcast {
+  fromPeerId: string;
+  nickname: string;
+  at: string;
+}
+
+export interface SignalOfferBroadcast {
+  fromPeerId: string;
+  sdp: string;
+}
+
+export interface SignalAnswerBroadcast {
+  fromPeerId: string;
+  sdp: string;
+}
+
+export interface SignalIceBroadcast {
+  fromPeerId: string;
+  candidate: RTCIceCandidateInit | null;
+}
+
+export interface PeerJoinedBroadcast {
+  peer: RoomParticipant;
+  room: RoomState;
+}
+
+export interface PeerLeftBroadcast {
+  peerId: string;
+  room: RoomState;
+}
+
+export interface PeerUpdatedBroadcast {
+  peer: RoomParticipant;
+}
+
+export interface HostChangedBroadcast {
+  hostPeerId: string | null;
+  room: RoomState;
+}
+
+export interface AllCallBroadcast {
+  byPeerId: string;
+  nickname: string;
+  room: RoomState;
 }

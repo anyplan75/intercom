@@ -5,15 +5,21 @@
   "description": "스마트인터컴 — WebRTC 시그널링 서버와 클라이언트 모노레포",
   "workspaces": [
     "types",
-    "server"
+    "server",
+    "apps/web"
   ],
   "scripts": {
-    "build": "npm run build -w @intercom/types && npm run build -w @intercom/server",
+    "build": "npm run build -w @intercom/types && npm run build -w @intercom/server && npm run build -w @intercom/web",
     "build:types": "npm run build -w @intercom/types",
     "build:server": "npm run build -w @intercom/server",
+    "build:web": "npm run build -w @intercom/web",
     "dev": "npm run build:types && npm run dev -w @intercom/server",
+    "dev:server": "npm run build:types && npm run dev -w @intercom/server",
+    "dev:web": "npm run build:types && npm run dev -w @intercom/web",
+    "dev:all": "npm run build:types && npm run dev -w @intercom/server & npm run dev -w @intercom/web",
     "start": "npm run start -w @intercom/server",
-    "typecheck": "npm run typecheck -w @intercom/types && npm run typecheck -w @intercom/server"
+    "start:web": "npm run start -w @intercom/web",
+    "typecheck": "npm run typecheck -w @intercom/types && npm run typecheck -w @intercom/server && npm run typecheck -w @intercom/web"
   },
   "engines": {
     "node": ">=20"
