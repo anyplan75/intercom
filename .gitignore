@@ -1,0 +1,42 @@
+# 의존성·빌드
+node_modules/
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# 비밀·환경
+.env
+.env.local
+.env.*.local
+server/.env
+secrets/*
+!secrets/.gitkeep
+!secrets/README.md
+apps/android/local.properties
+apps/android/.gradle/
+apps/android/**/build/
+*.apk
+*.aab
+
+# 로그·OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE·도구
+.idea/
+.vscode/
+*.swp
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# 실행 파일·산출물
+EXE/
+coverage/
+.turbo/
+apps/ios/*.xcworkspace/xcuserdata/
+apps/ios/Intercom.xcodeproj/project.xcworkspace/xcuserdata/
