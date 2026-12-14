@@ -1,6 +1,11 @@
 "use client";
 
-import { ROLE_LABELS, type RoomParticipant, type TallyState } from "@intercom/types";
+import {
+  ROLE_LABELS,
+  isTallyTargetRole,
+  type RoomParticipant,
+  type TallyState,
+} from "@intercom/types";
 
 export function TallyPanel({
   participants,
@@ -9,16 +14,16 @@ export function TallyPanel({
   participants: RoomParticipant[];
   onSet: (peerId: string, tally: TallyState) => void;
 }) {
-  const cameras = participants.filter((p) => p.role === "camera");
+  const videos = participants.filter((p) => isTallyTargetRole(p.role));
 
   return (
     <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
       <h2 className="mb-2 text-sm font-medium">탈리 패널</h2>
-      {cameras.length === 0 ? (
-        <p className="text-xs text-ink-muted">카메라 역할 참가자가 없습니다.</p>
+      {videos.length === 0 ? (
+        <p className="text-xs text-ink-muted">영상 역할 참가자가 없습니다.</p>
       ) : (
         <ul className="space-y-2">
-          {cameras.map((p) => (
+          {videos.map((p) => (
             <li
               key={p.peerId}
               className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-line bg-ink-bg px-3 py-2 ${

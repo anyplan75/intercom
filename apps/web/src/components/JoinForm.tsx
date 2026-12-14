@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   CHANNEL_LABELS,
   ROLE_LABELS,
+  defaultChannelForRole,
   type ChannelId,
   type IntercomRole,
 } from "@intercom/types";
@@ -27,8 +28,8 @@ export function JoinForm({
   const [serverUrl, setServerUrl] = useState(defaultSignalingUrl);
   const [roomId, setRoomId] = useState(initialRoom);
   const [nickname, setNickname] = useState("");
-  const [role, setRole] = useState<IntercomRole>("camera");
-  const [channel, setChannel] = useState<ChannelId>("ALL");
+  const [role, setRole] = useState<IntercomRole>("video");
+  const [channel, setChannel] = useState<ChannelId>(defaultChannelForRole("video"));
 
   const canSubmit = useMemo(
     () => Boolean(serverUrl.trim() && roomId.trim() && nickname.trim()) && !joining,
@@ -41,7 +42,7 @@ export function JoinForm({
         <p className="text-sm uppercase tracking-[0.2em] text-ink-muted">Smart Intercom</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-text">스마트인터컴</h1>
         <p className="mt-2 text-sm text-ink-muted">
-          방 번호·역할·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.
+          방 번호·역할 그룹·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.
         </p>
       </div>
 
@@ -94,11 +95,15 @@ export function JoinForm({
 
         <div className="grid grid-cols-2 gap-3">
           <label className="block space-y-1.5">
-            <span className="text-xs text-ink-muted">역할</span>
+            <span className="text-xs text-ink-muted">역할 그룹</span>
             <select
               className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
               value={role}
-              onChange={(e) => setRole(e.target.value as IntercomRole)}
+              onChange={(e) => {
+                const next = e.target.value as IntercomRole;
+                setRole(next);
+                setChannel(defaultChannelForRole(next));
+              }}
             >
               {ROLES.map((r) => (
                 <option key={r} value={r}>
@@ -133,9 +138,9 @@ export function JoinForm({
         <button
           type="submit"
           disabled={!canSubmit}
-          className="w-full rounded-xl bg-ink-accent px-4 py-3 font-semibold text-white transition enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="w-full rounded-xl bg-ink-accent px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {joining ? "입장 중…" : "입장 (마이크 허용)"}
+          {joining ? "입장 중…" : "입장"}
         </button>
       </form>
     </div>

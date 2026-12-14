@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ChannelId,
-  IntercomRole,
-  RoomParticipant,
-  RoomState,
-  TallyState,
+import {
+  canControlAllCall,
+  canControlTally,
+  canSetTransmitTarget,
+  matchesTransmitTarget,
+  type ChannelId,
+  type IntercomRole,
+  type RoomParticipant,
+  type RoomState,
+  type TallyState,
+  type TransmitTarget,
 } from "@intercom/types";
 
 interface RoomRecord {
@@ -18,8 +23,9 @@ interface RoomRecord {
 function pickHost(peers: Map<string, RoomParticipant>): string | null {
   const list = [...peers.values()];
   if (list.length === 0) return null;
-  const director = list.find((p) => p.role === "director");
-  if (director) return director.peerId;
+  // 총괄(lead) 우선 — 옛 director
+  const lead = list.find((p) => p.role === "lead");
+  if (lead) return lead.peerId;
   return [...list].sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0]!.peerId;
 }
 
@@ -117,6 +123,7 @@ class RoomStore {
       tally: prev?.tally || "none",
       joinedAt: prev?.joinedAt || new Date().toISOString(),
       isHost: false,
+      transmitTarget: prev?.transmitTarget || "all",
     };
 
     room.peers.set(peerId, peer);
@@ -166,6 +173,30 @@ class RoomStore {
     return ctx.peer;
   }
 
+  setTransmitTarget(
+    socketId: string,
+    target: TransmitTarget,
+  ): RoomParticipant | { error: string } {
+    const ctx = this.getBySocket(socketId);
+    if (!ctx) return { error: "not_in_room" };
+    if (!canSetTransmitTarget(ctx.peer.role)) return { error: "forbidden" };
+    ctx.peer.transmitTarget = target;
+    return ctx.peer;
+  }
+
+  /** 총괄 송신 대상에 맞는 다른 피어 소켓 ID 목록 */
+  reachableSocketIds(socketId: string): string[] {
+    const ctx = this.getBySocket(socketId);
+    if (!ctx) return [];
+    const out: string[] = [];
+    for (const peer of ctx.room.peers.values()) {
+      if (peer.peerId === ctx.peer.peerId) continue;
+      if (!matchesTransmitTarget(ctx.peer, peer.role, ctx.room.allCallActive)) continue;
+      out.push(peer.socketId);
+    }
+    return out;
+  }
+
   setTally(
     socketId: string,
     targetPeerId: string,
@@ -173,7 +204,7 @@ class RoomStore {
   ): { actor: RoomParticipant; target: RoomParticipant } | { error: string } {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return { error: "not_in_room" };
-    if (ctx.peer.role !== "director" && ctx.peer.role !== "switcher") {
+    if (!canControlTally(ctx.peer.role)) {
       return { error: "forbidden" };
     }
     const target = ctx.room.peers.get(targetPeerId);
@@ -185,7 +216,7 @@ class RoomStore {
   startAllCall(socketId: string): { peer: RoomParticipant; room: RoomState } | { error: string } {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return { error: "not_in_room" };
-    if (ctx.peer.role !== "director") return { error: "forbidden" };
+    if (!canControlAllCall(ctx.peer.role)) return { error: "forbidden" };
     ctx.room.allCallActive = true;
     ctx.room.allCallByPeerId = ctx.peer.peerId;
     return { peer: ctx.peer, room: toState(ctx.room) };
@@ -194,7 +225,7 @@ class RoomStore {
   stopAllCall(socketId: string): { peer: RoomParticipant; room: RoomState } | { error: string } {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return { error: "not_in_room" };
-    if (ctx.peer.role !== "director") return { error: "forbidden" };
+    if (!canControlAllCall(ctx.peer.role)) return { error: "forbidden" };
     ctx.room.allCallActive = false;
     ctx.room.allCallByPeerId = null;
     return { peer: ctx.peer, room: toState(ctx.room) };

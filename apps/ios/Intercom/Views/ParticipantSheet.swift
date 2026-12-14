@@ -120,9 +120,9 @@ struct TallySheet: View {
     var body: some View {
         NavigationStack {
             List {
-                let cameras = controller.room?.participants.filter { $0.role == .camera } ?? []
+                let cameras = controller.room?.participants.filter { $0.role.isTallyTarget } ?? []
                 if cameras.isEmpty {
-                    Text("카메라 역할 참가자가 없습니다.")
+                    Text("영상 역할 참가자가 없습니다.")
                         .foregroundStyle(IntercomTheme.muted)
                 } else {
                     ForEach(cameras) { peer in

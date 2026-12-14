@@ -88,6 +88,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
+    /** 소리 끔(자막만): 원격 재생만 끔 — 자막·상용구·송신 유지 */
+    private val _listenMuted = MutableStateFlow(false)
+    val listenMuted: StateFlow<Boolean> = _listenMuted.asStateFlow()
+
     private val _volumes = MutableStateFlow<Map<String, Float>>(emptyMap())
     val volumes: StateFlow<Map<String, Float>> = _volumes.asStateFlow()
 
@@ -165,13 +169,9 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 )
                 _self.value = self
                 applyRoom(room)
-                syncTransmit()
+                syncTransmit() // 송신 중일 때만 STT 시작
                 _joined.value = true
                 startNetworkWatch()
-
-                if (!speech.requiresTextFallback.value) {
-                    speech.start()
-                }
             } catch (e: Exception) {
                 _error.value = e.message ?: "입장 실패"
                 leave()
@@ -221,6 +221,11 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         _muted.value = on
         signaling.setMuted(on)
         syncTransmit()
+    }
+
+    fun setListenMuted(on: Boolean) {
+        _listenMuted.value = on
+        webrtc.setListenMuted(on)
     }
 
     fun setPttHeld(held: Boolean) {
@@ -281,10 +286,16 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         webrtc.onNeedIce = { peerId, candidate -> signaling.sendIce(peerId, candidate) }
 
         speech.onInterim = { text ->
+            // 송신 중만 — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리지 않게
+            if (!isTransmitting()) return@onInterim
             _interimCaption.value = text
             signaling.sendCaption(text, interim = true)
         }
         speech.onFinal = { text ->
+            if (!isTransmitting()) {
+                _interimCaption.value = ""
+                return@onFinal
+            }
             _interimCaption.value = ""
             signaling.sendCaption(text, interim = false)
             pushFinal(
@@ -322,19 +333,20 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         }
         signaling.onAllCallStopped = { applyRoom(it) }
         signaling.onCaption = { line ->
+            // 내 자막은 로컬에서 이미 표시 — 서버 에코 중복 방지
+            if (line.fromPeerId == _self.value?.peerId) {
+                if (!line.interim) _interimCaption.value = ""
+                return@onCaption
+            }
             if (line.interim) {
-                if (line.fromPeerId == _self.value?.peerId) {
-                    _interimCaption.value = line.text
-                } else {
-                    val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
-                    _captions.value = without + line
-                }
+                val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
+                _captions.value = without + line
             } else {
-                if (line.fromPeerId == _self.value?.peerId) _interimCaption.value = ""
                 pushFinal(line)
             }
         }
         signaling.onMacro = { from, nick, label ->
+            if (from == _self.value?.peerId) return@onMacro
             beep()
             pushFinal(
                 CaptionLine(
@@ -405,10 +417,21 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         webrtc.syncPeers(state.participants)
     }
 
+    private fun isTransmitting(): Boolean =
+        !_muted.value && (_handsFree.value || _pttHeld.value)
+
     private fun syncTransmit() {
-        val live = !_muted.value && (_handsFree.value || _pttHeld.value)
+        val live = isTransmitting()
         webrtc.setTransmitEnabled(live)
         webrtc.setLocalMuted(_muted.value)
+        // 송신 중만 STT — 루프백으로 타인 말이 내 자막이 되지 않게
+        if (speech.requiresTextFallback.value) return
+        if (live) {
+            speech.start()
+        } else {
+            speech.stop()
+            _interimCaption.value = ""
+        }
     }
 
     private fun pushFinal(line: CaptionLine) {

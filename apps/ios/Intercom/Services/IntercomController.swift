@@ -13,10 +13,12 @@ final class IntercomController: ObservableObject {
     @Published var room: RoomState?
     @Published var captions: [CaptionLine] = []
     @Published var interimCaption: String = ""
-    @Published var captionSize: CaptionSize = .md
+    @Published var captionSize: CaptionSize = .lg
     @Published var pttHeld = false
     @Published var handsFree = false
     @Published var muted = false
+    /// 소리 끔(자막만): 원격 재생만 끔 — 자막·상용구·송신 유지
+    @Published var listenMuted = false
     @Published var volumes: [String: Float] = [:]
     @Published var remoteMuted: [String: Bool] = [:]
     @Published var callFlashPeerId: String?
@@ -61,11 +63,18 @@ final class IntercomController: ObservableObject {
         }
 
         speech.onInterim = { [weak self] text in
-            self?.interimCaption = text
-            self?.signaling.sendCaption(text: text, interim: true)
+            guard let self else { return }
+            // 송신 중만 — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리지 않게
+            guard self.isTransmitting else { return }
+            self.interimCaption = text
+            self.signaling.sendCaption(text: text, interim: true)
         }
         speech.onFinal = { [weak self] text in
             guard let self else { return }
+            guard self.isTransmitting else {
+                self.interimCaption = ""
+                return
+            }
             self.interimCaption = ""
             self.signaling.sendCaption(text: text, interim: false)
             self.pushFinalCaption(
@@ -73,6 +82,7 @@ final class IntercomController: ObservableObject {
                     id: "\(Date().timeIntervalSince1970)-local",
                     fromPeerId: self.selfPeer?.peerId ?? "local",
                     nickname: self.selfPeer?.nickname ?? "나",
+                    role: self.selfPeer?.role ?? .video,
                     text: text,
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -114,27 +124,28 @@ final class IntercomController: ObservableObject {
         }
         signaling.onCaption = { [weak self] line in
             guard let self else { return }
+            // 내 자막은 로컬 STT/텍스트에서 이미 표시 — 서버 에코 중복 방지
+            if line.fromPeerId == self.selfPeer?.peerId {
+                if !line.interim { self.interimCaption = "" }
+                return
+            }
             if line.interim {
-                if line.fromPeerId == self.selfPeer?.peerId {
-                    self.interimCaption = line.text
-                } else {
-                    self.captions.removeAll { $0.interim && $0.fromPeerId == line.fromPeerId }
-                    self.captions.append(line)
-                }
+                self.captions.removeAll { $0.interim && $0.fromPeerId == line.fromPeerId }
+                self.captions.append(line)
             } else {
-                if line.fromPeerId == self.selfPeer?.peerId {
-                    self.interimCaption = ""
-                }
                 self.pushFinalCaption(line)
             }
         }
         signaling.onMacro = { [weak self] fromPeerId, nickname, label in
-            self?.playBeep(frequency: 660)
-            self?.pushFinalCaption(
+            guard let self else { return }
+            if fromPeerId == self.selfPeer?.peerId { return }
+            self.playBeep(frequency: 660)
+            self.pushFinalCaption(
                 CaptionLine(
                     id: "\(Date().timeIntervalSince1970)-macro",
                     fromPeerId: fromPeerId,
                     nickname: nickname,
+                    role: self.room?.participants.first(where: { $0.peerId == fromPeerId })?.role ?? .video,
                     text: "[\(label)]",
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -183,12 +194,8 @@ final class IntercomController: ObservableObject {
             )
             self.selfPeer = selfPeer
             applyRoom(room)
-            syncTransmit()
+            syncTransmit() // 송신 중일 때만 STT 시작
             joined = true
-
-            if !speech.requiresTextFallback {
-                speech.start()
-            }
         } catch {
             errorMessage = error.localizedDescription
             leave()
@@ -239,6 +246,11 @@ final class IntercomController: ObservableObject {
         syncTransmit()
     }
 
+    func setListenMuted(_ on: Bool) {
+        listenMuted = on
+        webrtc.setListenMuted(on)
+    }
+
     func setPttHeld(_ held: Bool) {
         pttHeld = held
         syncTransmit()
@@ -267,6 +279,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-macro-local",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
+                role: self.selfPeer?.role ?? .video,
                 text: "[\(macroId.label)]",
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -283,6 +296,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-text",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
+                role: self.selfPeer?.role ?? .video,
                 text: text,
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -291,10 +305,22 @@ final class IntercomController: ObservableObject {
         textCaptionDraft = ""
     }
 
+    private var isTransmitting: Bool {
+        !muted && (handsFree || pttHeld)
+    }
+
     private func syncTransmit() {
-        let live = !muted && (handsFree || pttHeld)
+        let live = isTransmitting
         webrtc.setTransmitEnabled(live)
         webrtc.setLocalMuted(muted)
+        // 송신 중만 STT — 루프백으로 타인 말이 내 자막이 되지 않게
+        if speech.requiresTextFallback { return }
+        if live {
+            speech.start()
+        } else {
+            speech.stop()
+            interimCaption = ""
+        }
     }
 
     private func applyRoom(_ state: RoomState) {
@@ -313,6 +339,7 @@ final class IntercomController: ObservableObject {
             id: line.id,
             fromPeerId: line.fromPeerId,
             nickname: line.nickname,
+            role: self.selfPeer?.role ?? .video,
             text: line.text,
             interim: false,
             at: line.at

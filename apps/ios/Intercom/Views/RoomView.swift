@@ -5,30 +5,38 @@ struct RoomView: View {
     @State private var showParticipants = false
     @State private var showQR = false
     @State private var showTally = false
+    @State private var showMore = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
+        GeometryReader { geo in
+            VStack(spacing: 10) {
                 header
                 if let room = controller.room, let selfPeer = controller.selfPeer {
-                    AllCallBanner(
-                        active: room.allCallActive,
-                        canControl: selfPeer.role == .director,
-                        onStart: { controller.startAllCall() },
-                        onStop: { controller.stopAllCall() }
-                    )
-                    ChannelTabs(active: selfPeer.channel) { controller.setChannel($0) }
-                    transmitCard
-                    MacroBar { controller.sendMacro($0) }
-                    CaptionPanel()
-                    if selfPeer.role == .director || selfPeer.role == .switcher {
-                        Button("탈리 패널") { showTally = true }
-                            .buttonStyle(SecondaryButtonStyle())
+                    if room.allCallActive {
+                        AllCallBanner(
+                            active: true,
+                            canControl: selfPeer.role.canControlAllCall,
+                            onStart: { controller.startAllCall() },
+                            onStop: { controller.stopAllCall() }
+                        )
                     }
-                    participantGrid(room: room, selfPeer: selfPeer)
+                    ChannelTabs(active: selfPeer.channel) { controller.setChannel($0) }
+                    transmitCardEssential
+
+                    if showMore {
+                        ScrollView {
+                            morePanel(selfPeer: selfPeer, room: room)
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        CaptionPanel(showSizeControls: false, fillHeight: true)
+                            .frame(minHeight: geo.size.height * 0.42, maxHeight: .infinity)
+                        MacroBar(role: selfPeer.role, onSend: { controller.sendMacro($0) }, compact: true)
+                    }
                 }
             }
             .padding(12)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .background(tallyBackground.ignoresSafeArea())
         .sheet(isPresented: $showParticipants) {
@@ -47,47 +55,38 @@ struct RoomView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ROOM \(controller.room?.roomId ?? "")")
-                    .font(.caption)
-                    .tracking(1.5)
-                    .foregroundStyle(IntercomTheme.muted)
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("\(controller.selfPeer?.nickname ?? "") · \(controller.selfPeer?.role.label ?? "")")
-                    .font(.title3.weight(.semibold))
-                ConnectionBadgeView(badge: controller.webrtc.overallBadge)
-                Text(controller.audio.routeLabel)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text("ROOM \(controller.room?.roomId ?? "")")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 8) {
-                Button("참가자 \(controller.room?.participants.count ?? 0)") { showParticipants = true }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button("QR 초대") { showQR = true }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button("나가기") { controller.leave() }
-                    .buttonStyle(SecondaryButtonStyle())
-            }
+            ConnectionBadgeView(badge: controller.webrtc.overallBadge)
+            Button(showMore ? "닫기" : "기타") { showMore.toggle() }
+                .buttonStyle(SecondaryButtonStyle())
+            Button("나가기") { controller.leave() }
+                .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(12)
+        .padding(10)
         .background(IntercomTheme.panel.opacity(0.95))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(IntercomTheme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(IntercomTheme.line, lineWidth: 1))
     }
 
-    private var transmitCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// 기본 화면: 레벨 + PTT·핸즈프리·뮤트만
+    private var transmitCardEssential: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("송신")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
                 Text(transmitLabel)
                     .font(.caption)
                     .foregroundStyle(IntercomTheme.muted)
+                Spacer()
             }
             LevelMeterView(level: controller.muted ? 0 : CGFloat(controller.webrtc.micLevel))
-
             HStack(spacing: 8) {
                 PTTButton(isHeld: controller.pttHeld) { held in
                     controller.setPttHeld(held)
@@ -96,16 +95,74 @@ struct RoomView: View {
                     controller.setHandsFree(!controller.handsFree)
                 }
                 .buttonStyle(ToggleButtonStyle(active: controller.handsFree))
-                Button(controller.muted ? "뮤트 ON" : "전체뮤트") {
+                Button(controller.muted ? "뮤트 ON" : "뮤트") {
                     controller.setMuted(!controller.muted)
                 }
                 .buttonStyle(ToggleButtonStyle(active: controller.muted, danger: true))
             }
         }
-        .padding(12)
+        .padding(10)
         .background(IntercomTheme.panel.opacity(0.9))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(IntercomTheme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(IntercomTheme.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func morePanel(selfPeer: RoomParticipant, room: RoomState) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("설정")
+                    .font(.subheadline.weight(.semibold))
+                Button(controller.listenMuted ? "소리 끔(자막만) ON" : "소리 끔(자막만)") {
+                    controller.setListenMuted(!controller.listenMuted)
+                }
+                .buttonStyle(ToggleButtonStyle(active: controller.listenMuted))
+                Text("원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.")
+                    .font(.caption2)
+                    .foregroundStyle(IntercomTheme.muted)
+                HStack(spacing: 4) {
+                    Text("자막 크기")
+                        .font(.caption)
+                        .foregroundStyle(IntercomTheme.muted)
+                    ForEach(CaptionSize.allCases) { size in
+                        Button(size.label) { controller.captionSize = size }
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(controller.captionSize == size ? IntercomTheme.accent : IntercomTheme.bg)
+                            .foregroundStyle(controller.captionSize == size ? Color.white : IntercomTheme.muted)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            .padding(12)
+            .background(IntercomTheme.panel.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+
+            if selfPeer.role.canControlAllCall {
+                AllCallBanner(
+                    active: room.allCallActive,
+                    canControl: true,
+                    onStart: { controller.startAllCall() },
+                    onStop: { controller.stopAllCall() }
+                )
+            }
+
+            HStack(spacing: 8) {
+                Button("참가자 \(room.participants.count)") { showParticipants = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button("QR 초대") { showQR = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                if selfPeer.role.canControlTally {
+                    Button("탈리") { showTally = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+
+            Text(controller.audio.routeLabel)
+                .font(.caption2)
+                .foregroundStyle(IntercomTheme.muted)
+        }
     }
 
     private var transmitLabel: String {
@@ -115,64 +172,12 @@ struct RoomView: View {
         return "대기"
     }
 
-    private func participantGrid(room: RoomState, selfPeer: RoomParticipant) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("현장 참가자")
-                .font(.subheadline.weight(.semibold))
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(room.participants) { peer in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(peer.peerId == selfPeer.peerId ? "\(peer.nickname) (나)" : peer.nickname)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            RoleBadge(role: peer.role)
-                            Text(peer.channel.rawValue)
-                                .font(.caption2)
-                                .foregroundStyle(IntercomTheme.muted)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(IntercomTheme.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(tallyStroke(for: peer))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(callFlashColor(for: peer), lineWidth: controller.callFlashPeerId == peer.peerId ? 3 : 0)
-                    )
-                }
-            }
-        }
-        .padding(12)
-        .background(IntercomTheme.panel.opacity(0.7))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
     private var tallyBackground: Color {
         switch controller.selfPeer?.tally {
         case .preview: return IntercomTheme.preview.opacity(0.08)
         case .program: return IntercomTheme.program.opacity(0.10)
         default: return IntercomTheme.bg
         }
-    }
-
-    private func tallyStroke(for peer: RoomParticipant) -> some View {
-        RoundedRectangle(cornerRadius: 12)
-            .stroke(tallyColor(peer.tally), lineWidth: peer.tally == .none ? 1 : 3)
-            .foregroundStyle(peer.tally == .none ? IntercomTheme.line : tallyColor(peer.tally))
-    }
-
-    private func tallyColor(_ tally: TallyState) -> Color {
-        switch tally {
-        case .none: return IntercomTheme.line
-        case .preview: return IntercomTheme.preview
-        case .program: return IntercomTheme.program
-        }
-    }
-
-    private func callFlashColor(for peer: RoomParticipant) -> Color {
-        controller.callFlashPeerId == peer.peerId ? IntercomTheme.danger : .clear
     }
 }
 

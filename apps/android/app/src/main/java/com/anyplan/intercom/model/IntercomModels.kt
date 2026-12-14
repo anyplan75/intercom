@@ -3,23 +3,53 @@ package com.anyplan.intercom.model
 /** `@intercom/types` / `server/src/types.ts` / iOS 와 동일한 계약 */
 
 enum class IntercomRole(val wire: String, val label: String, val colorHex: Long) {
-    DIRECTOR("director", "감독", 0xFFE23B3B),
-    SWITCHER("switcher", "스위처", 0xFF3D8BFF),
-    CAMERA("camera", "카메라", 0xFF22C55E),
-    AUDIO("audio", "음향", 0xFFF59E0B);
+    LEAD("lead", "총괄", 0xFFE23B3B),
+    AUDIO("audio", "음향", 0xFFF59E0B),
+    VIDEO("video", "영상", 0xFF22C55E),
+    LIGHTING("lighting", "조명", 0xFFA78BFA),
+    FLOOR("floor", "진행", 0xFF3D8BFF);
+
+    val defaultChannel: ChannelId
+        get() = when (this) {
+            LEAD -> ChannelId.ALL
+            AUDIO -> ChannelId.AUDIO
+            VIDEO -> ChannelId.VIDEO
+            LIGHTING -> ChannelId.LIGHT
+            FLOOR -> ChannelId.FLOOR
+        }
+
+    val canControlAllCall: Boolean get() = this == LEAD
+    val canControlTally: Boolean get() = this == LEAD
+    val isTallyTarget: Boolean get() = this == VIDEO
 
     companion object {
-        fun fromWire(value: String): IntercomRole =
-            entries.firstOrNull { it.wire == value } ?: CAMERA
+        fun fromWire(value: String): IntercomRole = when (value) {
+            "lead", "director", "switcher" -> LEAD
+            "audio" -> AUDIO
+            "video", "camera" -> VIDEO
+            "lighting" -> LIGHTING
+            "floor" -> FLOOR
+            else -> VIDEO
+        }
     }
 }
 
-enum class ChannelId(val wire: String) {
-    ALL("ALL"), CAM("CAM"), STAGE("STAGE");
+enum class ChannelId(val wire: String, val label: String) {
+    ALL("ALL", "전체"),
+    VIDEO("VIDEO", "영상"),
+    AUDIO("AUDIO", "음향"),
+    LIGHT("LIGHT", "조명"),
+    FLOOR("FLOOR", "진행");
 
     companion object {
-        fun fromWire(value: String): ChannelId =
-            entries.firstOrNull { it.wire == value } ?: ALL
+        fun fromWire(value: String): ChannelId = when (value) {
+            "ALL" -> ALL
+            "VIDEO", "CAM" -> VIDEO
+            "AUDIO" -> AUDIO
+            "LIGHT" -> LIGHT
+            "FLOOR", "STAGE" -> FLOOR
+            else -> ALL
+        }
     }
 }
 
@@ -43,14 +73,47 @@ enum class CaptionSize(val label: String, val sp: Float) {
 }
 
 enum class MacroId(val wire: String, val label: String) {
+    STANDBY("standby", "대기"),
+    READY("ready", "준비"),
+    ON_AIR("on_air", "온에어"),
+    REHEARSAL("rehearsal", "리허설"),
+    ROLLING("rolling", "롤링"),
+    CUT("cut", "컷"),
+    HOLD("hold", "홀드"),
+    GO("go", "고"),
     CUE_WAIT("cue_wait", "큐 대기"),
+    ALL_CALL("all_call", "올콜"),
+    CAMERA("camera", "카메라"),
+    AUDIO("audio", "오디오"),
     LEVEL_CHECK("level_check", "레벨 확인"),
+    MIC_CHECK("mic_check", "마이크 체크"),
     ANGLE_FIX("angle_fix", "앵글 수정"),
-    STANDBY("standby", "잠시 대기");
+    QUIET("quiet", "조용히"),
+    RESET("reset", "리셋"),
+    CLEAR("clear", "클리어"),
+    COMING("coming", "갑니다"),
+    TAKE("take", "테이크"),
+    LIGHTS_UP("lights_up", "조명 업"),
+    LIGHTS_DOWN("lights_down", "조명 다운"),
+    BLACKOUT("blackout", "암전"),
+    ANNOUNCE("announce", "안내"),
+    SEATS("seats", "착석");
 
     companion object {
+        /** @deprecated 역할별 forRole만 사용 */
+        val COMMON: List<MacroId> = emptyList()
+
         fun fromWire(value: String): MacroId =
             entries.firstOrNull { it.wire == value } ?: STANDBY
+
+        /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 — 역할별 핵심만 */
+        fun forRole(role: IntercomRole): List<MacroId> = when (role) {
+            IntercomRole.LEAD -> listOf(STANDBY, ON_AIR, GO, HOLD, CUT, ALL_CALL)
+            IntercomRole.AUDIO -> listOf(MIC_CHECK, LEVEL_CHECK, HOLD, QUIET)
+            IntercomRole.VIDEO -> listOf(ROLLING, CUT, ANGLE_FIX, COMING)
+            IntercomRole.LIGHTING -> listOf(LIGHTS_UP, LIGHTS_DOWN, BLACKOUT, GO)
+            IntercomRole.FLOOR -> listOf(ANNOUNCE, SEATS, CUE_WAIT, GO)
+        }
     }
 }
 
@@ -107,7 +170,9 @@ data class RoomParticipant(
     val muted: Boolean,
     val tally: TallyState,
     val joinedAt: String,
-    val isHost: Boolean
+    val isHost: Boolean,
+    /** 총괄 송신 대상: all | lead | audio | video | lighting | floor */
+    val transmitTarget: String = "all"
 )
 
 data class RoomState(

@@ -17,6 +17,7 @@ import {
   type RoomParticipant,
   type RoomState,
   type TallyState,
+  type TransmitTarget,
 } from "@intercom/types";
 import {
   LevelMeter,
@@ -46,6 +47,7 @@ export interface CaptionLine {
   id: string;
   fromPeerId: string;
   nickname: string;
+  role: IntercomRole;
   text: string;
   interim: boolean;
   at: string;
@@ -68,6 +70,8 @@ export interface UseIntercomSessionResult {
   pttHeld: boolean;
   handsFree: boolean;
   muted: boolean;
+  /** 원격 재생만 끔 — 자막·상용구·송신은 유지 */
+  listenMuted: boolean;
   level: number;
   volumes: Record<string, number>;
   callFlashPeerId: string | null;
@@ -80,11 +84,13 @@ export interface UseIntercomSessionResult {
   stopAllCall: () => void;
   setHandsFree: (on: boolean) => void;
   setMuted: (on: boolean) => void;
+  setListenMuted: (on: boolean) => void;
   setPttHeld: (held: boolean) => void;
   setVolume: (peerId: string, volume: number) => void;
   callPeer: (peerId: string) => void;
   sendMacro: (macroId: MacroId) => void;
   sendTextCaption: (text: string) => void;
+  setTransmitTarget: (target: TransmitTarget) => void;
   audioRefsBind: (peerId: string, el: HTMLAudioElement | null) => void;
 }
 
@@ -98,10 +104,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [overallBadge, setOverallBadge] = useState<ConnectionBadge>("local");
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
   const [interimCaption, setInterimCaption] = useState("");
-  const [captionSize, setCaptionSize] = useState<CaptionSize>("md");
+  const [captionSize, setCaptionSize] = useState<CaptionSize>("lg");
   const [pttHeld, setPttHeldState] = useState(false);
   const [handsFree, setHandsFreeState] = useState(false);
   const [muted, setMutedState] = useState(false);
+  const [listenMuted, setListenMutedState] = useState(false);
   const [level, setLevel] = useState(0);
   const [volumes, setVolumes] = useState<Record<string, number>>({});
   const [callFlashPeerId, setCallFlashPeerId] = useState<string | null>(null);
@@ -121,6 +128,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const handsFreeRef = useRef(false);
   const pttHeldRef = useRef(false);
   const mutedRef = useRef(false);
+  const listenMutedRef = useRef(false);
   const volumesRef = useRef<Record<string, number>>({});
 
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
@@ -147,16 +155,34 @@ export function useIntercomSession(): UseIntercomSessionResult {
       const hear =
         Boolean(peer) &&
         Boolean(meshRef.current?.canHear(peerId));
-      el.muted = !hear;
+      // 소리 끔(자막만): 원격 재생만 뮤트 — 자막·상용구·송신 유지
+      el.muted = !hear || listenMutedRef.current;
       void el.play().catch(() => undefined);
     }
   }, []);
 
+  const isTransmitting = useCallback(() => {
+    return !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
+  }, []);
+
+  /** 송신 중일 때만 STT — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리는 것 방지 */
+  const syncSpeechCapture = useCallback(() => {
+    const speech = speechRef.current;
+    if (!speech) return;
+    if (isTransmitting()) {
+      speech.start();
+    } else {
+      speech.stop();
+      setInterimCaption("");
+    }
+  }, [isTransmitting]);
+
   const syncTransmit = useCallback(() => {
-    const live = !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
+    const live = isTransmitting();
     meshRef.current?.setTransmitEnabled(live);
     meshRef.current?.setMuted(mutedRef.current);
-  }, []);
+    syncSpeechCapture();
+  }, [isTransmitting, syncSpeechCapture]);
 
   const teardown = useCallback(() => {
     speechRef.current?.stop();
@@ -177,6 +203,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     meterRef.current?.detach();
     meterRef.current = null;
     remoteStreams.current.clear();
+    listenMutedRef.current = false;
+    setListenMutedState(false);
     setJoined(false);
     setSelf(null);
     setRoom(null);
@@ -403,37 +431,42 @@ export function useIntercomSession(): UseIntercomSessionResult {
         });
 
         socket.on(ServerEvents.captionText, (payload: CaptionBroadcast) => {
+          const mine = payload.fromPeerId === selfRef.current?.peerId;
+          // 내 자막은 로컬 STT/텍스트에서 이미 넣음 — 서버 에코는 중복 방지로 무시
+          if (mine) {
+            if (!payload.interim) setInterimCaption("");
+            return;
+          }
           const line: CaptionLine = {
             id: `${payload.at}-${payload.fromPeerId}-${payload.interim ? "i" : "f"}`,
             fromPeerId: payload.fromPeerId,
             nickname: payload.nickname,
+            role: payload.role,
             text: payload.text,
             interim: payload.interim,
             at: payload.at,
           };
           if (payload.interim) {
-            if (payload.fromPeerId === selfRef.current?.peerId) {
-              setInterimCaption(payload.text);
-            } else {
-              setCaptions((prev) => {
-                const without = prev.filter(
-                  (c) => !(c.interim && c.fromPeerId === payload.fromPeerId),
-                );
-                return [...without, line];
-              });
-            }
+            setCaptions((prev) => {
+              const without = prev.filter(
+                (c) => !(c.interim && c.fromPeerId === payload.fromPeerId),
+              );
+              return [...without, line];
+            });
           } else {
-            if (payload.fromPeerId === selfRef.current?.peerId) setInterimCaption("");
             pushFinalCaption({ ...line, interim: false });
           }
         });
 
         socket.on(ServerEvents.macro, (payload: MacroBroadcast) => {
+          // 내가 보낸 매크로는 sendMacro에서 이미 표시
+          if (payload.fromPeerId === selfRef.current?.peerId) return;
           void playBeep(660, 100, 0.09);
           pushFinalCaption({
             id: `${payload.at}-macro-${payload.macroId}`,
             fromPeerId: payload.fromPeerId,
             nickname: payload.nickname,
+            role: payload.role,
             text: `[${payload.label}]`,
             interim: false,
             at: payload.at,
@@ -467,16 +500,23 @@ export function useIntercomSession(): UseIntercomSessionResult {
         if (speechSupported) {
           speechRef.current = createSpeechRecognizer({
             onInterim: (text) => {
+              // 루프백·지연 결과 무시 — PTT/핸즈프리 송신 중만 자막 송신
+              if (!isTransmitting()) return;
               setInterimCaption(text);
               socket.emit(ClientEvents.captionText, { text, interim: true });
             },
             onFinal: (text) => {
+              if (!isTransmitting()) {
+                setInterimCaption("");
+                return;
+              }
               setInterimCaption("");
               socket.emit(ClientEvents.captionText, { text, interim: false });
               pushFinalCaption({
                 id: `${Date.now()}-local`,
                 fromPeerId: selfRef.current?.peerId || "local",
                 nickname: selfRef.current?.nickname || values.nickname,
+                role: selfRef.current?.role || values.role,
                 text,
                 interim: false,
                 at: new Date().toISOString(),
@@ -484,7 +524,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
               });
             },
           });
-          speechRef.current?.start();
+          // 입장 직후 상시 STT 금지 — syncTransmit(송신 시)에서 start
+          syncSpeechCapture();
         }
       } catch (err) {
         teardown();
@@ -493,7 +534,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
         setJoining(false);
       }
     },
-    [applyRemoteAudioGraph, pushFinalCaption, speechSupported, syncTransmit, teardown],
+    [applyRemoteAudioGraph, isTransmitting, pushFinalCaption, speechSupported, syncSpeechCapture, syncTransmit, teardown],
   );
 
   const leave = useCallback(() => {
@@ -535,6 +576,12 @@ export function useIntercomSession(): UseIntercomSessionResult {
     syncTransmit();
   }, [syncTransmit]);
 
+  const setListenMuted = useCallback((on: boolean) => {
+    listenMutedRef.current = on;
+    setListenMutedState(on);
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
+
   const setPttHeld = useCallback((held: boolean) => {
     pttHeldRef.current = held;
     setPttHeldState(held);
@@ -560,6 +607,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-macro-local`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
+      role: selfRef.current?.role || "video",
       text: `[${MACRO_LABELS[macroId]}]`,
       interim: false,
       at: new Date().toISOString(),
@@ -575,12 +623,35 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-text`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
+      role: selfRef.current?.role || "video",
       text: trimmed,
       interim: false,
       at: new Date().toISOString(),
       local: true,
     });
   }, [pushFinalCaption]);
+
+  const setTransmitTarget = useCallback((target: TransmitTarget) => {
+    socketRef.current?.emit(ClientEvents.transmitTargetSet, { target });
+    setSelf((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, transmitTarget: target };
+      selfRef.current = next;
+      meshRef.current?.setSelf(next);
+      return next;
+    });
+    setRoom((prev) => {
+      if (!prev || !selfRef.current) return prev;
+      const participants = prev.participants.map((p) =>
+        p.peerId === selfRef.current!.peerId ? { ...p, transmitTarget: target } : p,
+      );
+      const next = { ...prev, participants };
+      roomRef.current = next;
+      meshRef.current?.setParticipants(participants);
+      return next;
+    });
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
 
   const audioRefsBind = useCallback((peerId: string, el: HTMLAudioElement | null) => {
     if (!el) {
@@ -639,6 +710,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     pttHeld,
     handsFree,
     muted,
+    listenMuted,
     level,
     volumes,
     callFlashPeerId,
@@ -651,11 +723,13 @@ export function useIntercomSession(): UseIntercomSessionResult {
     stopAllCall,
     setHandsFree,
     setMuted,
+    setListenMuted,
     setPttHeld,
     setVolume,
     callPeer,
     sendMacro,
     sendTextCaption,
+    setTransmitTarget,
     audioRefsBind,
   };
 }

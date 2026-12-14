@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,10 +71,12 @@ fun RoomScreen(controller: IntercomController) {
     val routeLabel by controller.routeLabel.collectAsState()
     val speechFallback by controller.speechFallback.collectAsState()
     val textDraft by controller.textDraft.collectAsState()
+    val listenMuted by controller.listenMuted.collectAsState()
 
     var showParticipants by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showTally by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
 
     val me = self
     val state = room
@@ -81,173 +84,167 @@ fun RoomScreen(controller: IntercomController) {
 
     val bg = when (me.tally) {
         TallyState.PREVIEW -> InkPreview.copy(alpha = 0.08f)
-        TallyState.PROGRAM -> InkProgram.copy(alpha = 0.10f)
-        else -> InkBg
-    }
-
-    Column(
+        TallyState.PROGRAM -> InkProgram.c    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
-            .verticalScroll(rememberScrollState())
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(InkPanel.copy(alpha = 0.95f))
-                .border(1.dp, InkLine, RoundedCornerShape(16.dp))
-                .padding(12.dp)
+                .border(1.dp, InkLine, RoundedCornerShape(14.dp))
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text("${me.nickname} · ${me.role.label}", color = InkText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
                 Text("ROOM ${state.roomId}", color = InkMuted, fontSize = 11.sp)
-                Text("${me.nickname} · ${me.role.label}", color = InkText, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                Spacer(modifier = Modifier.height(6.dp))
-                ConnectionBadgeChip(overallBadge)
-                Text(routeLabel, color = InkMuted, fontSize = 11.sp)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                SecondaryTextButton("참가자 ${state.participants.size}") { showParticipants = true }
-                SecondaryTextButton("QR 초대") { showQr = true }
-                SecondaryTextButton("나가기") { controller.leave() }
-            }
+            ConnectionBadgeChip(overallBadge)
+            Spacer(modifier = Modifier.width(6.dp))
+            SecondaryTextButton(if (showMore) "닫기" else "기타") { showMore = !showMore }
+            SecondaryTextButton("나가기") { controller.leave() }
         }
 
-        AllCallBanner(
-            active = state.allCallActive,
-            canControl = me.role == IntercomRole.DIRECTOR,
-            onStart = { controller.startAllCall() },
-            onStop = { controller.stopAllCall() }
-        )
+        if (state.allCallActive) {
+            AllCallBanner(
+                active = true,
+                canControl = me.role.canControlAllCall,
+                onStart = { controller.startAllCall() },
+                onStop = { controller.stopAllCall() }
+            )
+        }
 
         ChannelTabs(active = me.channel, onChange = { controller.setChannel(it) })
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(InkPanel.copy(alpha = 0.9f))
-                .border(1.dp, InkLine, RoundedCornerShape(16.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, InkLine, RoundedCornerShape(14.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row {
-                Text("송신", color = InkText, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    when {
-                        muted -> "전체 뮤트"
-                        handsFree -> "핸즈프리"
-                        pttHeld -> "PTT ON"
-                        else -> "대기"
-                    },
-                    color = InkMuted,
-                    fontSize = 12.sp
-                )
-            }
+            Text(
+                when {
+                    muted -> "전체 뮤트"
+                    handsFree -> "핸즈프리"
+                    pttHeld -> "PTT ON"
+                    else -> "대기"
+                },
+                color = InkMuted,
+                fontSize = 12.sp
+            )
             LevelMeter(if (muted) 0f else micLevel)
             PttButton(held = pttHeld, onHoldChange = { controller.setPttHeld(it) })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToggleChip("핸즈프리", handsFree, false) { controller.setHandsFree(!handsFree) }
-                ToggleChip("전체뮤트", muted, true) { controller.setMuted(!muted) }
+                ToggleChip("뮤트", muted, true) { controller.setMuted(!muted) }
             }
         }
 
-        MacroBar { controller.sendMacro(it) }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(InkPanel.copy(alpha = 0.9f))
-                .border(1.dp, InkLine, RoundedCornerShape(16.dp))
-                .padding(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("자막", color = InkText, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.weight(1f))
-                CaptionSizeRow(active = captionSize, onChange = { controller.setCaptionSize(it) })
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            captions.filter { !it.interim }.takeLast(30).forEach { line ->
-                Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
-            }
-            captions.filter { it.interim }.forEach { line ->
-                Text("${line.nickname}: ${line.text}", color = InkMuted, fontSize = captionSize.sp.sp)
-            }
-            if (interim.isNotBlank()) {
-                Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
-            }
-            if (speechFallback) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = textDraft,
-                        onValueChange = { controller.setTextDraft(it) },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("텍스트 자막", color = InkMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = InkText,
-                            unfocusedTextColor = InkText,
-                            focusedBorderColor = InkAccent,
-                            unfocusedBorderColor = InkLine
-                        )
-                    )
-                    SecondaryTextButton("전송") { controller.sendTextCaption() }
-                }
-            } else {
-                Text("SpeechRecognizer (ko-KR) 임시·확정 자막", color = InkMuted, fontSize = 11.sp)
-            }
-        }
-
-        if (me.role == IntercomRole.DIRECTOR || me.role == IntercomRole.SWITCHER) {
-            SecondaryTextButton("탈리 패널") { showTally = true }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(InkPanel.copy(alpha = 0.7f))
-                .padding(12.dp)
-        ) {
-            Text("현장 참가자", color = InkText, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (showMore) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                state.participants.forEach { peer ->
-                    val border = when {
-                        callFlash == peer.peerId -> InkDanger
-                        else -> tallyBorderColor(peer.tally)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth(0.47f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(InkBg)
-                            .border(
-                                width = if (peer.tally == TallyState.NONE && callFlash != peer.peerId) 1.dp else 3.dp,
-                                color = border,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            if (peer.peerId == me.peerId) "${peer.nickname} (나)" else peer.nickname,
-                            color = InkText,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RoleBadgeChip(peer.role)
-                            Text(peer.channel.wire, color = InkMuted, fontSize = 11.sp)
-                        }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(InkPanel.copy(alpha = 0.9f))
+                        .border(1.dp, InkLine, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("설정", color = InkText, fontWeight = FontWeight.SemiBold)
+                    ToggleChip(
+                        if (listenMuted) "소리 끔(자막만) ON" else "소리 끔(자막만)",
+                        listenMuted,
+                        false
+                    ) { controller.setListenMuted(!listenMuted) }
+                    Text(
+                        "원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.",
+                        color = InkMuted,
+                        fontSize = 11.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("자막 크기", color = InkMuted, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CaptionSizeRow(active = captionSize, onChange = { controller.setCaptionSize(it) })
                     }
                 }
+                if (me.role.canControlAllCall) {
+                    AllCallBanner(
+                        active = state.allCallActive,
+                        canControl = true,
+                        onStart = { controller.startAllCall() },
+                        onStop = { controller.stopAllCall() }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryTextButton("참가자 ${state.participants.size}") { showParticipants = true }
+                    SecondaryTextButton("QR 초대") { showQr = true }
+                    if (me.role.canControlTally) {
+                        SecondaryTextButton("탈리") { showTally = true }
+                    }
+                }
+                Text(routeLabel, color = InkMuted, fontSize = 11.sp)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(InkPanel.copy(alpha = 0.9f))
+                    .border(1.dp, InkLine, RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
+                Text("자막", color = InkText, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    if (interim.isNotBlank()) {
+                        Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
+                    }
+                    captions.filter { it.interim }.forEach { line ->
+                        Text("${line.nickname}: ${line.text}", color = InkMuted, fontSize = captionSize.sp.sp)
+                    }
+                    captions.filter { !it.interim }.takeLast(30).asReversed().forEach { line ->
+                        Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
+                    }
+                }
+                if (speechFallback) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = textDraft,
+                            onValueChange = { controller.setTextDraft(it) },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("텍스트 자막", color = InkMuted) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = InkText,
+                                unfocusedTextColor = InkText,
+                                focusedBorderColor = InkAccent,
+                                unfocusedBorderColor = InkLine
+                            )
+                        )
+                        SecondaryTextButton("전송") { controller.sendTextCaption() }
+                    }
+                }
+            }
+            MacroBar(role = me.role, onSend = { controller.sendMacro(it) }, compact = true)
+        }
+    }
+
+               }
             }
         }
     }
@@ -335,9 +332,9 @@ fun RoomScreen(controller: IntercomController) {
             containerColor = InkPanel,
             text = {
                 Column {
-                    val cameras = state.participants.filter { it.role == IntercomRole.CAMERA }
+                    val cameras = state.participants.filter { it.role.isTallyTarget }
                     if (cameras.isEmpty()) {
-                        Text("카메라 역할 참가자가 없습니다.", color = InkMuted)
+                        Text("영상 역할 참가자가 없습니다.", color = InkMuted)
                     } else {
                         cameras.forEach { peer ->
                             Text(peer.nickname, color = InkText, fontWeight = FontWeight.Bold)

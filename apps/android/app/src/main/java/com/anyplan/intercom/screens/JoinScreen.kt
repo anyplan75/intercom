@@ -55,8 +55,8 @@ fun JoinScreen(controller: IntercomController) {
     var serverUrl by remember { mutableStateOf("http://127.0.0.1:3100") }
     var roomId by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf(IntercomRole.CAMERA) }
-    var channel by remember { mutableStateOf(ChannelId.ALL) }
+    var role by remember { mutableStateOf(IntercomRole.VIDEO) }
+    var channel by remember { mutableStateOf(ChannelId.VIDEO) }
 
     LaunchedEffect(pendingRoom) {
         pendingRoom?.let {
@@ -88,7 +88,7 @@ fun JoinScreen(controller: IntercomController) {
         Text("스마트인터컴", color = InkText, fontSize = 30.sp)
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            "방 번호·역할·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.",
+            "방 번호·역할 그룹·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.",
             color = InkMuted,
             fontSize = 14.sp
         )
@@ -131,7 +131,10 @@ fun JoinScreen(controller: IntercomController) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 RoleDropdown(
                     value = role,
-                    onChange = { role = it },
+                    onChange = {
+                        role = it
+                        channel = it.defaultChannel
+                    },
                     modifier = Modifier.weight(1f),
                     colors = fieldColors
                 )
@@ -201,7 +204,7 @@ private fun RoleDropdown(
             value = value.label,
             onValueChange = {},
             readOnly = true,
-            label = { Text("역할") },
+            label = { Text("역할 그룹") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier.menuAnchor().fillMaxWidth(),
             colors = colors
@@ -231,7 +234,7 @@ private fun ChannelDropdown(
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
         OutlinedTextField(
-            value = value.wire,
+            value = value.label,
             onValueChange = {},
             readOnly = true,
             label = { Text("채널") },
@@ -242,7 +245,7 @@ private fun ChannelDropdown(
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ChannelId.entries.forEach { item ->
                 DropdownMenuItem(
-                    text = { Text(item.wire) },
+                    text = { Text(item.label) },
                     onClick = {
                         onChange(item)
                         expanded = false

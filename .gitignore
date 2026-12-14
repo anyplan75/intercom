@@ -34,6 +34,10 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 
+# 자막 저장 (방 종료 시 서버가 씀) — .gitkeep만 추적
+data/captions/*
+!data/captions/.gitkeep
+
 # 실행 파일·산출물
 EXE/
 coverage/

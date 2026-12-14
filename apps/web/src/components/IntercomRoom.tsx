@@ -1,21 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { ROLE_LABELS, type RoomParticipant } from "@intercom/types";
+import {
+  ROLE_LABELS,
+  canControlAllCall,
+  canControlTally,
+  canSetTransmitTarget,
+} from "@intercom/types";
 import type { UseIntercomSessionResult } from "@/hooks/useIntercomSession";
 import { AllCallBanner } from "./AllCallBanner";
 import { CaptionBar } from "./CaptionBar";
 import { ChannelTabs } from "./ChannelTabs";
 import { ConnectionBadgeView } from "./ConnectionBadgeView";
+import { GroupMonitor } from "./GroupMonitor";
 import { LevelMeterView } from "./LevelMeterView";
 import { MacroBar } from "./MacroBar";
 import { ParticipantDrawer } from "./ParticipantDrawer";
 import { QrInviteModal } from "./QrInviteModal";
 import { TallyPanel } from "./TallyPanel";
+import { TransmitTargetBar } from "./TransmitTargetBar";
 
-function tallyClass(p: RoomParticipant): string {
-  if (p.tally === "preview") return "tally-preview";
-  if (p.tally === "program") return "tally-program";
+function selfTallyClass(tally: string): string {
+  if (tally === "preview") return "tally-preview";
+  if (tally === "program") return "tally-program";
   return "";
 }
 
@@ -33,6 +40,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     pttHeld,
     handsFree,
     muted,
+    listenMuted,
     level,
     volumes,
     callFlashPeerId,
@@ -43,47 +51,49 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     stopAllCall,
     setHandsFree,
     setMuted,
+    setListenMuted,
     setPttHeld,
     setVolume,
     callPeer,
     sendMacro,
     sendTextCaption,
+    setTransmitTarget,
     audioRefsBind,
   } = session;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [textCaption, setTextCaption] = useState("");
 
   if (!self || !room) return null;
 
-  const canTally = self.role === "director" || self.role === "switcher";
-  const canAllCall = self.role === "director";
+  const canTally = canControlTally(self.role);
+  const canAllCall = canControlAllCall(self.role);
+  const canTransmitTarget = canSetTransmitTarget(self.role);
 
   return (
-    <div className={`mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-3 px-3 py-4 ${tallyClass(self)}`}>
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Room {room.roomId}</p>
-          <h1 className="text-lg font-semibold">
+    <div
+      className={`mx-auto flex h-dvh max-h-dvh w-full max-w-3xl flex-col gap-2 overflow-hidden px-3 py-3 ${selfTallyClass(self.tally)}`}
+    >
+      {/* 기본: 짧은 헤더 */}
+      <header className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">
             {self.nickname} · {ROLE_LABELS[self.role]}
-          </h1>
+          </p>
+          <p className="text-[11px] text-ink-muted">Room {room.roomId}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <ConnectionBadgeView badge={overallBadge} />
           <button
             type="button"
-            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm"
-            onClick={() => setDrawerOpen(true)}
+            className={`rounded-xl px-3 py-1.5 text-sm ${
+              moreOpen ? "bg-ink-accent text-white" : "border border-ink-line"
+            }`}
+            onClick={() => setMoreOpen((v) => !v)}
           >
-            참가자 {room.participants.length}
-          </button>
-          <button
-            type="button"
-            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm"
-            onClick={() => setQrOpen(true)}
-          >
-            QR 초대
+            {moreOpen ? "닫기" : "기타"}
           </button>
           <button
             type="button"
@@ -95,28 +105,35 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </header>
 
-      <AllCallBanner
-        active={room.allCallActive}
-        canControl={canAllCall}
-        onStart={startAllCall}
-        onStop={stopAllCall}
-      />
+      {/* 올콜 진행 중만 기본 화면에 표시 — 시작/정지는 기타 */}
+      {room.allCallActive ? (
+        <div className="shrink-0">
+          <AllCallBanner
+            active
+            canControl={canAllCall}
+            onStart={startAllCall}
+            onStop={stopAllCall}
+          />
+        </div>
+      ) : null}
 
-      <ChannelTabs active={self.channel} onChange={setChannel} />
+      <div className="shrink-0">
+        <ChannelTabs active={self.channel} onChange={setChannel} />
+      </div>
 
-      <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-medium">송신</h2>
+      {/* 필수: 레벨 + PTT/핸즈프리/뮤트 */}
+      <section className="shrink-0 rounded-2xl border border-ink-line bg-ink-panel/80 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between">
           <span className="text-xs text-ink-muted">
             {muted ? "전체 뮤트" : handsFree ? "핸즈프리" : pttHeld ? "PTT ON" : "대기"}
           </span>
         </div>
         <LevelMeterView level={muted ? 0 : level} />
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-2 grid grid-cols-3 gap-2">
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
-              pttHeld ? "bg-emerald-500 text-black" : "bg-ink-bg text-ink-text border border-ink-line"
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
+              pttHeld ? "bg-emerald-500 text-black" : "border border-ink-line bg-ink-bg"
             }`}
             onPointerDown={(e) => {
               e.preventDefault();
@@ -126,11 +143,11 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             onPointerCancel={() => setPttHeld(false)}
             onPointerLeave={() => setPttHeld(false)}
           >
-            PTT 홀드
+            PTT
           </button>
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
               handsFree ? "bg-ink-accent text-white" : "border border-ink-line bg-ink-bg"
             }`}
             onClick={() => setHandsFree(!handsFree)}
@@ -139,62 +156,114 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
           </button>
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
               muted ? "bg-rose-600 text-white" : "border border-ink-line bg-ink-bg"
             }`}
             onClick={() => setMuted(!muted)}
           >
-            전체뮤트
+            뮤트
           </button>
-          <div className="flex items-center justify-center rounded-xl border border-ink-line bg-ink-bg px-2 text-center text-xs text-ink-muted">
-            Space = PTT
-          </div>
         </div>
       </section>
 
-      <MacroBar onSend={sendMacro} />
-
-      <CaptionBar
-        captions={captions}
-        interimCaption={interimCaption}
-        captionSize={captionSize}
-        onCaptionSize={setCaptionSize}
-        speechSupported={speechSupported}
-        textValue={textCaption}
-        onTextValue={setTextCaption}
-        onSendText={() => {
-          sendTextCaption(textCaption);
-          setTextCaption("");
-        }}
-      />
-
-      {canTally ? (
-        <TallyPanel participants={room.participants} onSet={setTally} />
-      ) : null}
-
-      <section className="rounded-2xl border border-ink-line bg-ink-panel/60 p-3">
-        <h2 className="mb-2 text-sm font-medium">현장 참가자</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {room.participants.map((p) => (
-            <div
-              key={p.peerId}
-              className={`rounded-xl border border-ink-line bg-ink-bg px-3 py-2 ${tallyClass(p)} ${
-                callFlashPeerId === p.peerId ? "call-flash" : ""
+      {/* 기타·설정: 대화 무관 UI */}
+      {moreOpen ? (
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
+          <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
+            <h2 className="mb-2 text-sm font-medium">설정</h2>
+            <button
+              type="button"
+              className={`w-full rounded-xl px-3 py-3 text-sm font-semibold ${
+                listenMuted
+                  ? "bg-amber-500 text-black"
+                  : "border border-ink-line bg-ink-bg text-ink-text"
               }`}
+              onClick={() => setListenMuted(!listenMuted)}
             >
-              <p className="truncate text-sm font-medium">
-                {p.nickname}
-                {p.peerId === self.peerId ? " (나)" : ""}
-              </p>
-              <p className="text-[11px] text-ink-muted">
-                {ROLE_LABELS[p.role]} · {p.channel}
-              </p>
+              {listenMuted ? "소리 끔(자막만) ON" : "소리 끔(자막만)"}
+            </button>
+            <p className="mt-1.5 text-[11px] text-ink-muted">
+              원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.
+            </p>
+            <div className="mt-3 flex items-center gap-1 text-xs">
+              <span className="mr-1 text-ink-muted">자막 크기</span>
+              {(["sm", "md", "lg"] as const).map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setCaptionSize(size)}
+                  className={`rounded-lg px-2 py-1 ${
+                    captionSize === size ? "bg-ink-accent text-white" : "bg-ink-bg text-ink-muted"
+                  }`}
+                >
+                  {size === "sm" ? "작게" : size === "md" ? "보통" : "크게"}
+                </button>
+              ))}
             </div>
-          ))}
+          </section>
+          {canAllCall ? (
+            <AllCallBanner
+              active={room.allCallActive}
+              canControl
+              onStart={startAllCall}
+              onStop={stopAllCall}
+            />
+          ) : null}
+          {canTransmitTarget ? (
+            <TransmitTargetBar
+              value={self.transmitTarget || "all"}
+              onChange={setTransmitTarget}
+            />
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-2 text-sm"
+              onClick={() => setDrawerOpen(true)}
+            >
+              참가자 {room.participants.length}
+            </button>
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-2 text-sm"
+              onClick={() => setQrOpen(true)}
+            >
+              QR 초대
+            </button>
+          </div>
+          {canTally ? (
+            <TallyPanel participants={room.participants} onSet={setTally} />
+          ) : null}
+          <GroupMonitor
+            participants={room.participants}
+            selfPeerId={self.peerId}
+            callFlashPeerId={callFlashPeerId}
+          />
         </div>
-      </section>
+      ) : (
+        <>
+          {/* 자막 ≈ 화면 절반 */}
+          <CaptionBar
+            captions={captions}
+            interimCaption={interimCaption}
+            interimRole={self.role}
+            captionSize={captionSize}
+            onCaptionSize={setCaptionSize}
+            speechSupported={speechSupported}
+            textValue={textCaption}
+            onTextValue={setTextCaption}
+            onSendText={() => {
+              sendTextCaption(textCaption);
+              setTextCaption("");
+            }}
+            showSizeControls={false}
+            fillHeight
+          />
+          {/* 역할별 핵심 상용구 */}
+          <MacroBar role={self.role} onSend={sendMacro} compact />
+        </>
+      )}
 
-      {/* 원격 오디오 엘리먼트 */}
       <div className="sr-only" aria-hidden>
         {room.participants
           .filter((p) => p.peerId !== self.peerId)

@@ -138,7 +138,7 @@ fun ChannelTabs(active: ChannelId, onChange: (ChannelId) -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    channel.wire,
+                    channel.label,
                     color = if (selected) Color.White else InkMuted,
                     fontWeight = FontWeight.Bold
                 )
@@ -190,29 +190,56 @@ fun AllCallBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MacroBar(onSend: (MacroId) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MacroId.entries.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { macro ->
-                    Text(
-                        macro.label,
-                        color = InkText,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(InkPanel)
-                            .border(1.dp, InkLine, RoundedCornerShape(12.dp))
-                            .padding(vertical = 12.dp)
-                            .pointerInput(macro) {
-                                detectTapGestures { onSend(macro) }
-                            },
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
+fun MacroBar(role: IntercomRole, onSend: (MacroId) -> Unit, compact: Boolean = true) {
+    val macros = MacroId.forRole(role)
+    if (compact) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            macros.forEach { macro ->
+                Text(
+                    macro.label,
+                    color = InkText,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(InkPanel)
+                        .border(1.dp, InkLine, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .pointerInput(macro) {
+                            detectTapGestures { onSend(macro) }
+                        }
+                )
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("상용구", color = InkText, fontWeight = FontWeight.SemiBold)
+            macros.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { macro ->
+                        Text(
+                            macro.label,
+                            color = InkText,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(InkPanel)
+                                .border(1.dp, InkLine, RoundedCornerShape(12.dp))
+                                .padding(vertical = 12.dp)
+                                .pointerInput(macro) {
+                                    detectTapGestures { onSend(macro) }
+                                },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                    if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
