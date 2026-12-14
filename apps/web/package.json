@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@intercom/types": "0.1.0",
+    "@intercom/types": "file:./vendor/intercom-types",
     "next": "^15.5.3",
     "qrcode": "^1.5.4",
     "react": "^19.1.1",
