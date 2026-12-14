@@ -46,30 +46,19 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     var canControlTally: Bool { self == .lead }
     var isTallyTarget: Bool { self == .video }
 
-    /// types `MACRO_BY_ROLE` 와 동일 — 공통 + 역할 전용
+    /// types `MACRO_BY_ROLE` 와 동일 — 역할별 핵심만
     var macros: [MacroId] {
         switch self {
         case .lead:
-            return MacroId.common + [
-                .on_air, .rehearsal, .all_call, .go, .cue_wait,
-                .rolling, .cut, .take, .reset, .camera, .audio, .announce,
-            ]
+            return [.standby, .on_air, .go, .hold, .cut, .all_call]
         case .audio:
-            return MacroId.common + [
-                .level_check, .mic_check, .audio, .on_air,
-            ]
+            return [.mic_check, .level_check, .hold, .quiet]
         case .video:
-            return MacroId.common + [
-                .rolling, .cut, .angle_fix, .coming, .take, .camera,
-            ]
+            return [.rolling, .cut, .angle_fix, .coming]
         case .lighting:
-            return MacroId.common + [
-                .lights_up, .lights_down, .blackout, .go, .cue_wait, .reset, .on_air,
-            ]
+            return [.lights_up, .lights_down, .blackout, .go]
         case .floor:
-            return MacroId.common + [
-                .announce, .seats, .cue_wait, .go, .coming, .on_air, .rehearsal,
-            ]
+            return [.announce, .seats, .cue_wait, .go]
         }
     }
 
@@ -183,8 +172,8 @@ enum MacroId: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// types `MACRO_COMMON` 과 동일
-    static let common: [MacroId] = [.standby, .ready, .hold, .quiet, .clear]
+    /// @deprecated 역할별 macros만 사용
+    static let common: [MacroId] = []
 
     var label: String {
         switch self {

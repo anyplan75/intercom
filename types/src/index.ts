@@ -80,72 +80,26 @@ export const MACRO_LABELS: Record<MacroId, string> = {
   seats: "착석",
 };
 
-/** 모든 역할 공통 상용구 */
-export const MACRO_COMMON: readonly MacroId[] = [
-  "standby",
-  "ready",
-  "hold",
-  "quiet",
-  "clear",
-];
-
 /**
- * 역할별 상용구 = 공통 + 역할 전용.
+ * 역할별 핵심 상용구만 (양보다 현장 빈도).
  * 웹·iOS·Android가 이 목록과 동일해야 합니다.
+ * MacroId 전체는 수신·구버전 호환용으로 유지.
  */
 export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
-  lead: [
-    ...MACRO_COMMON,
-    "on_air",
-    "rehearsal",
-    "all_call",
-    "go",
-    "cue_wait",
-    "rolling",
-    "cut",
-    "take",
-    "reset",
-    "camera",
-    "audio",
-    "announce",
-  ],
-  audio: [
-    ...MACRO_COMMON,
-    "level_check",
-    "mic_check",
-    "audio",
-    "on_air",
-  ],
-  video: [
-    ...MACRO_COMMON,
-    "rolling",
-    "cut",
-    "angle_fix",
-    "coming",
-    "take",
-    "camera",
-  ],
-  lighting: [
-    ...MACRO_COMMON,
-    "lights_up",
-    "lights_down",
-    "blackout",
-    "go",
-    "cue_wait",
-    "reset",
-    "on_air",
-  ],
-  floor: [
-    ...MACRO_COMMON,
-    "announce",
-    "seats",
-    "cue_wait",
-    "go",
-    "coming",
-    "on_air",
-    "rehearsal",
-  ],
+  /** 총괄: 큐·온에어·홀드·컷·올콜 */
+  lead: ["standby", "on_air", "go", "hold", "cut", "all_call"],
+  /** 음향: 마이크·레벨·홀드·조용히 */
+  audio: ["mic_check", "level_check", "hold", "quiet"],
+  /** 영상: 롤링·컷·앵글·갑니다 */
+  video: ["rolling", "cut", "angle_fix", "coming"],
+  /** 조명: 업·다운·암전·고 */
+  lighting: ["lights_up", "lights_down", "blackout", "go"],
+  /** 진행: 안내·착석·큐·고 */
+  floor: ["announce", "seats", "cue_wait", "go"],
 };
+
+/** @deprecated 역할별 목록만 사용. 빈 배열 유지(구코드 호환) */
+export const MACRO_COMMON: readonly MacroId[] = [];
 
 /** 입장·역할 변경 시 UI가 쓸 상용구 목록 */
 export function macrosForRole(role: IntercomRole): MacroId[] {

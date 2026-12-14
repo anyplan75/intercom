@@ -93,7 +93,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             }`}
             onClick={() => setMoreOpen((v) => !v)}
           >
-            {moreOpen ? "닫기" : "더보기"}
+            {moreOpen ? "닫기" : "기타"}
           </button>
           <button
             type="button"
@@ -105,10 +105,11 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </header>
 
-      {room.allCallActive || canAllCall ? (
+      {/* 올콜 진행 중만 기본 화면에 표시 — 시작/정지는 기타 */}
+      {room.allCallActive ? (
         <div className="shrink-0">
           <AllCallBanner
-            active={room.allCallActive}
+            active
             canControl={canAllCall}
             onStart={startAllCall}
             onStop={stopAllCall}
@@ -165,25 +166,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </section>
 
-      {/* 자막 ≈ 절반 */}
-      <CaptionBar
-        captions={captions}
-        interimCaption={interimCaption}
-        interimRole={self.role}
-        captionSize={captionSize}
-        onCaptionSize={setCaptionSize}
-        speechSupported={speechSupported}
-        textValue={textCaption}
-        onTextValue={setTextCaption}
-        onSendText={() => {
-          sendTextCaption(textCaption);
-          setTextCaption("");
-        }}
-        showSizeControls={moreOpen}
-        fillHeight
-      />
-
-      {/* 더보기: 모니터·설정·상용구 등 */}
+      {/* 기타·설정: 대화 무관 UI */}
       {moreOpen ? (
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
           <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
@@ -202,14 +185,36 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             <p className="mt-1.5 text-[11px] text-ink-muted">
               원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.
             </p>
+            <div className="mt-3 flex items-center gap-1 text-xs">
+              <span className="mr-1 text-ink-muted">자막 크기</span>
+              {(["sm", "md", "lg"] as const).map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setCaptionSize(size)}
+                  className={`rounded-lg px-2 py-1 ${
+                    captionSize === size ? "bg-ink-accent text-white" : "bg-ink-bg text-ink-muted"
+                  }`}
+                >
+                  {size === "sm" ? "작게" : size === "md" ? "보통" : "크게"}
+                </button>
+              ))}
+            </div>
           </section>
+          {canAllCall ? (
+            <AllCallBanner
+              active={room.allCallActive}
+              canControl
+              onStart={startAllCall}
+              onStop={stopAllCall}
+            />
+          ) : null}
           {canTransmitTarget ? (
             <TransmitTargetBar
               value={self.transmitTarget || "all"}
               onChange={setTransmitTarget}
             />
           ) : null}
-          <MacroBar role={self.role} onSend={sendMacro} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -235,7 +240,29 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             callFlashPeerId={callFlashPeerId}
           />
         </div>
-      ) : null}
+      ) : (
+        <>
+          {/* 자막 ≈ 화면 절반 */}
+          <CaptionBar
+            captions={captions}
+            interimCaption={interimCaption}
+            interimRole={self.role}
+            captionSize={captionSize}
+            onCaptionSize={setCaptionSize}
+            speechSupported={speechSupported}
+            textValue={textCaption}
+            onTextValue={setTextCaption}
+            onSendText={() => {
+              sendTextCaption(textCaption);
+              setTextCaption("");
+            }}
+            showSizeControls={false}
+            fillHeight
+          />
+          {/* 역할별 핵심 상용구 */}
+          <MacroBar role={self.role} onSend={sendMacro} compact />
+        </>
+      )}
 
       <div className="sr-only" aria-hidden>
         {room.participants

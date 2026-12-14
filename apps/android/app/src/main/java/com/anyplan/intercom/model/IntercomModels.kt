@@ -100,30 +100,19 @@ enum class MacroId(val wire: String, val label: String) {
     SEATS("seats", "착석");
 
     companion object {
-        /** types `MACRO_COMMON` 과 동일 */
-        val COMMON: List<MacroId> = listOf(STANDBY, READY, HOLD, QUIET, CLEAR)
+        /** @deprecated 역할별 forRole만 사용 */
+        val COMMON: List<MacroId> = emptyList()
 
         fun fromWire(value: String): MacroId =
             entries.firstOrNull { it.wire == value } ?: STANDBY
 
-        /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 */
+        /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 — 역할별 핵심만 */
         fun forRole(role: IntercomRole): List<MacroId> = when (role) {
-            IntercomRole.LEAD -> COMMON + listOf(
-                ON_AIR, REHEARSAL, ALL_CALL, GO, CUE_WAIT,
-                ROLLING, CUT, TAKE, RESET, CAMERA, AUDIO, ANNOUNCE,
-            )
-            IntercomRole.AUDIO -> COMMON + listOf(
-                LEVEL_CHECK, MIC_CHECK, AUDIO, ON_AIR,
-            )
-            IntercomRole.VIDEO -> COMMON + listOf(
-                ROLLING, CUT, ANGLE_FIX, COMING, TAKE, CAMERA,
-            )
-            IntercomRole.LIGHTING -> COMMON + listOf(
-                LIGHTS_UP, LIGHTS_DOWN, BLACKOUT, GO, CUE_WAIT, RESET, ON_AIR,
-            )
-            IntercomRole.FLOOR -> COMMON + listOf(
-                ANNOUNCE, SEATS, CUE_WAIT, GO, COMING, ON_AIR, REHEARSAL,
-            )
+            IntercomRole.LEAD -> listOf(STANDBY, ON_AIR, GO, HOLD, CUT, ALL_CALL)
+            IntercomRole.AUDIO -> listOf(MIC_CHECK, LEVEL_CHECK, HOLD, QUIET)
+            IntercomRole.VIDEO -> listOf(ROLLING, CUT, ANGLE_FIX, COMING)
+            IntercomRole.LIGHTING -> listOf(LIGHTS_UP, LIGHTS_DOWN, BLACKOUT, GO)
+            IntercomRole.FLOOR -> listOf(ANNOUNCE, SEATS, CUE_WAIT, GO)
         }
     }
 }

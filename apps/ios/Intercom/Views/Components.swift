@@ -139,24 +139,84 @@ struct AllCallBanner: View {
 struct MacroBar: View {
     let role: IntercomRole
     let onSend: (MacroId) -> Void
-    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+    var compact: Bool = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("상용구")
-                .font(.subheadline.weight(.semibold))
-            LazyVGrid(columns: columns, spacing: 8) {
+        if compact {
+            FlowLayout(spacing: 6) {
                 ForEach(role.macros) { macro in
                     Button(macro.label) { onSend(macro) }
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
                         .background(IntercomTheme.panel)
                         .foregroundStyle(IntercomTheme.text)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(IntercomTheme.line, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(IntercomTheme.line, lineWidth: 1))
                 }
             }
+        } else {
+            let columns = [GridItem(.flexible()), GridItem(.flexible())]
+            VStack(alignment: .leading, spacing: 8) {
+                Text("상용구")
+                    .font(.subheadline.weight(.semibold))
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(role.macros) { macro in
+                        Button(macro.label) { onSend(macro) }
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(IntercomTheme.panel)
+                            .foregroundStyle(IntercomTheme.text)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(IntercomTheme.line, lineWidth: 1))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 간단한 가로 줄바꿈 레이아웃 (상용구 칩용)
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowH: CGFloat = 0
+        var totalH: CGFloat = 0
+        var totalW: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > maxW, x > 0 {
+                y += rowH + spacing
+                x = 0
+                rowH = 0
+            }
+            x += size.width + spacing
+            rowH = max(rowH, size.height)
+            totalW = max(totalW, x - spacing)
+            totalH = y + rowH
+        }
+        return CGSize(width: totalW, height: totalH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowH: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                y += rowH + spacing
+                x = bounds.minX
+                rowH = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowH = max(rowH, size.height)
         }
     }
 }
@@ -188,6 +248,8 @@ struct PTTButton: View {
 
 struct CaptionPanel: View {
     @EnvironmentObject private var controller: IntercomController
+    var showSizeControls: Bool = false
+    var fillHeight: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -195,15 +257,17 @@ struct CaptionPanel: View {
                 Text("자막")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                HStack(spacing: 4) {
-                    ForEach(CaptionSize.allCases) { size in
-                        Button(size.label) { controller.captionSize = size }
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(controller.captionSize == size ? IntercomTheme.accent : IntercomTheme.bg)
-                            .foregroundStyle(controller.captionSize == size ? Color.white : IntercomTheme.muted)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                if showSizeControls {
+                    HStack(spacing: 4) {
+                        ForEach(CaptionSize.allCases) { size in
+                            Button(size.label) { controller.captionSize = size }
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(controller.captionSize == size ? IntercomTheme.accent : IntercomTheme.bg)
+                                .foregroundStyle(controller.captionSize == size ? Color.white : IntercomTheme.muted)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
                     }
                 }
             }
@@ -229,7 +293,7 @@ struct CaptionPanel: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 140)
+            .frame(maxHeight: fillHeight ? .infinity : 140)
 
             if controller.speech.requiresTextFallback {
                 HStack {
@@ -247,6 +311,7 @@ struct CaptionPanel: View {
             }
         }
         .padding(12)
+        .frame(maxHeight: fillHeight ? .infinity : nil)
         .background(IntercomTheme.panel.opacity(0.9))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(IntercomTheme.line, lineWidth: 1))
