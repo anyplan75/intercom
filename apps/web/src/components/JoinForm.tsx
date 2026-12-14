@@ -65,7 +65,7 @@ export function JoinForm({
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
             value={serverUrl}
             onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="http://192.168.0.10:3100"
+            placeholder="https://juns-macmini.tail894959.ts.net"
             autoComplete="off"
           />
         </label>
