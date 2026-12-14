@@ -40,6 +40,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     pttHeld,
     handsFree,
     muted,
+    listenMuted,
     level,
     volumes,
     callFlashPeerId,
@@ -50,6 +51,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     stopAllCall,
     setHandsFree,
     setMuted,
+    setListenMuted,
     setPttHeld,
     setVolume,
     callPeer,
@@ -61,6 +63,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [textCaption, setTextCaption] = useState("");
 
   if (!self || !room) return null;
@@ -70,29 +73,27 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
   const canTransmitTarget = canSetTransmitTarget(self.role);
 
   return (
-    <div className={`mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-3 px-3 py-4 ${selfTallyClass(self.tally)}`}>
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Room {room.roomId}</p>
-          <h1 className="text-lg font-semibold">
+    <div
+      className={`mx-auto flex h-dvh max-h-dvh w-full max-w-3xl flex-col gap-2 overflow-hidden px-3 py-3 ${selfTallyClass(self.tally)}`}
+    >
+      {/* 기본: 짧은 헤더 */}
+      <header className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">
             {self.nickname} · {ROLE_LABELS[self.role]}
-          </h1>
+          </p>
+          <p className="text-[11px] text-ink-muted">Room {room.roomId}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <ConnectionBadgeView badge={overallBadge} />
           <button
             type="button"
-            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm"
-            onClick={() => setDrawerOpen(true)}
+            className={`rounded-xl px-3 py-1.5 text-sm ${
+              moreOpen ? "bg-ink-accent text-white" : "border border-ink-line"
+            }`}
+            onClick={() => setMoreOpen((v) => !v)}
           >
-            참가자 {room.participants.length}
-          </button>
-          <button
-            type="button"
-            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm"
-            onClick={() => setQrOpen(true)}
-          >
-            QR 초대
+            {moreOpen ? "닫기" : "더보기"}
           </button>
           <button
             type="button"
@@ -104,35 +105,34 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </header>
 
-      <AllCallBanner
-        active={room.allCallActive}
-        canControl={canAllCall}
-        onStart={startAllCall}
-        onStop={stopAllCall}
-      />
-
-      <ChannelTabs active={self.channel} onChange={setChannel} />
-
-      {canTransmitTarget ? (
-        <TransmitTargetBar
-          value={self.transmitTarget || "all"}
-          onChange={setTransmitTarget}
-        />
+      {room.allCallActive || canAllCall ? (
+        <div className="shrink-0">
+          <AllCallBanner
+            active={room.allCallActive}
+            canControl={canAllCall}
+            onStart={startAllCall}
+            onStop={stopAllCall}
+          />
+        </div>
       ) : null}
 
-      <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-medium">송신</h2>
+      <div className="shrink-0">
+        <ChannelTabs active={self.channel} onChange={setChannel} />
+      </div>
+
+      {/* 필수: 레벨 + PTT/핸즈프리/뮤트 */}
+      <section className="shrink-0 rounded-2xl border border-ink-line bg-ink-panel/80 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between">
           <span className="text-xs text-ink-muted">
             {muted ? "전체 뮤트" : handsFree ? "핸즈프리" : pttHeld ? "PTT ON" : "대기"}
           </span>
         </div>
         <LevelMeterView level={muted ? 0 : level} />
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-2 grid grid-cols-3 gap-2">
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
-              pttHeld ? "bg-emerald-500 text-black" : "bg-ink-bg text-ink-text border border-ink-line"
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
+              pttHeld ? "bg-emerald-500 text-black" : "border border-ink-line bg-ink-bg"
             }`}
             onPointerDown={(e) => {
               e.preventDefault();
@@ -142,11 +142,11 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             onPointerCancel={() => setPttHeld(false)}
             onPointerLeave={() => setPttHeld(false)}
           >
-            PTT 홀드
+            PTT
           </button>
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
               handsFree ? "bg-ink-accent text-white" : "border border-ink-line bg-ink-bg"
             }`}
             onClick={() => setHandsFree(!handsFree)}
@@ -155,21 +155,17 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
           </button>
           <button
             type="button"
-            className={`rounded-xl px-3 py-3 text-sm font-semibold ${
+            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
               muted ? "bg-rose-600 text-white" : "border border-ink-line bg-ink-bg"
             }`}
             onClick={() => setMuted(!muted)}
           >
-            전체뮤트
+            뮤트
           </button>
-          <div className="flex items-center justify-center rounded-xl border border-ink-line bg-ink-bg px-2 text-center text-xs text-ink-muted">
-            Space = PTT
-          </div>
         </div>
       </section>
 
-      <MacroBar role={self.role} onSend={sendMacro} />
-
+      {/* 자막 ≈ 절반 */}
       <CaptionBar
         captions={captions}
         interimCaption={interimCaption}
@@ -183,19 +179,64 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
           sendTextCaption(textCaption);
           setTextCaption("");
         }}
+        showSizeControls={moreOpen}
+        fillHeight
       />
 
-      {canTally ? (
-        <TallyPanel participants={room.participants} onSet={setTally} />
+      {/* 더보기: 모니터·설정·상용구 등 */}
+      {moreOpen ? (
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
+          <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
+            <h2 className="mb-2 text-sm font-medium">설정</h2>
+            <button
+              type="button"
+              className={`w-full rounded-xl px-3 py-3 text-sm font-semibold ${
+                listenMuted
+                  ? "bg-amber-500 text-black"
+                  : "border border-ink-line bg-ink-bg text-ink-text"
+              }`}
+              onClick={() => setListenMuted(!listenMuted)}
+            >
+              {listenMuted ? "소리 끔(자막만) ON" : "소리 끔(자막만)"}
+            </button>
+            <p className="mt-1.5 text-[11px] text-ink-muted">
+              원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.
+            </p>
+          </section>
+          {canTransmitTarget ? (
+            <TransmitTargetBar
+              value={self.transmitTarget || "all"}
+              onChange={setTransmitTarget}
+            />
+          ) : null}
+          <MacroBar role={self.role} onSend={sendMacro} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-2 text-sm"
+              onClick={() => setDrawerOpen(true)}
+            >
+              참가자 {room.participants.length}
+            </button>
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-2 text-sm"
+              onClick={() => setQrOpen(true)}
+            >
+              QR 초대
+            </button>
+          </div>
+          {canTally ? (
+            <TallyPanel participants={room.participants} onSet={setTally} />
+          ) : null}
+          <GroupMonitor
+            participants={room.participants}
+            selfPeerId={self.peerId}
+            callFlashPeerId={callFlashPeerId}
+          />
+        </div>
       ) : null}
 
-      <GroupMonitor
-        participants={room.participants}
-        selfPeerId={self.peerId}
-        callFlashPeerId={callFlashPeerId}
-      />
-
-      {/* 원격 오디오 엘리먼트 */}
       <div className="sr-only" aria-hidden>
         {room.participants
           .filter((p) => p.peerId !== self.peerId)

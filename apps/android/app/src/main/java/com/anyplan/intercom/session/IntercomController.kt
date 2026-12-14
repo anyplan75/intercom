@@ -88,6 +88,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
+    /** 소리 끔(자막만): 원격 재생만 끔 — 자막·상용구·송신 유지 */
+    private val _listenMuted = MutableStateFlow(false)
+    val listenMuted: StateFlow<Boolean> = _listenMuted.asStateFlow()
+
     private val _volumes = MutableStateFlow<Map<String, Float>>(emptyMap())
     val volumes: StateFlow<Map<String, Float>> = _volumes.asStateFlow()
 
@@ -217,6 +221,11 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         _muted.value = on
         signaling.setMuted(on)
         syncTransmit()
+    }
+
+    fun setListenMuted(on: Boolean) {
+        _listenMuted.value = on
+        webrtc.setListenMuted(on)
     }
 
     fun setPttHeld(held: Boolean) {

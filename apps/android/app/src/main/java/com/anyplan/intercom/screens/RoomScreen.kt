@@ -70,6 +70,7 @@ fun RoomScreen(controller: IntercomController) {
     val routeLabel by controller.routeLabel.collectAsState()
     val speechFallback by controller.speechFallback.collectAsState()
     val textDraft by controller.textDraft.collectAsState()
+    val listenMuted by controller.listenMuted.collectAsState()
 
     var showParticipants by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
@@ -153,6 +154,16 @@ fun RoomScreen(controller: IntercomController) {
                 ToggleChip("핸즈프리", handsFree, false) { controller.setHandsFree(!handsFree) }
                 ToggleChip("전체뮤트", muted, true) { controller.setMuted(!muted) }
             }
+            ToggleChip(
+                if (listenMuted) "소리 끔(자막만) ON" else "소리 끔(자막만)",
+                listenMuted,
+                false
+            ) { controller.setListenMuted(!listenMuted) }
+            Text(
+                "원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.",
+                color = InkMuted,
+                fontSize = 11.sp
+            )
         }
 
         MacroBar(role = me.role) { controller.sendMacro(it) }

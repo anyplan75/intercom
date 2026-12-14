@@ -144,11 +144,14 @@ enum CaptionSize: String, CaseIterable, Identifiable {
     }
     var fontSize: CGFloat {
         switch self {
-        case .sm: return 12
-        case .md: return 15
+        case .sm: return 14
+        case .md: return 16
         case .lg: return 18
         }
     }
+
+    /// 그룹(역할) 자막 — 기본보다 더 큼
+    var groupFontSize: CGFloat { fontSize * 1.35 }
 }
 
 enum MacroId: String, Codable, CaseIterable, Identifiable {
@@ -370,6 +373,7 @@ struct CaptionLine: Identifiable, Hashable {
     let id: String
     let fromPeerId: String
     let nickname: String
+    let role: IntercomRole
     let text: String
     let interim: Bool
     let at: String

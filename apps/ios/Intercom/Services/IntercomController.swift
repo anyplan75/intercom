@@ -13,10 +13,12 @@ final class IntercomController: ObservableObject {
     @Published var room: RoomState?
     @Published var captions: [CaptionLine] = []
     @Published var interimCaption: String = ""
-    @Published var captionSize: CaptionSize = .md
+    @Published var captionSize: CaptionSize = .lg
     @Published var pttHeld = false
     @Published var handsFree = false
     @Published var muted = false
+    /// 소리 끔(자막만): 원격 재생만 끔 — 자막·상용구·송신 유지
+    @Published var listenMuted = false
     @Published var volumes: [String: Float] = [:]
     @Published var remoteMuted: [String: Bool] = [:]
     @Published var callFlashPeerId: String?
@@ -80,6 +82,7 @@ final class IntercomController: ObservableObject {
                     id: "\(Date().timeIntervalSince1970)-local",
                     fromPeerId: self.selfPeer?.peerId ?? "local",
                     nickname: self.selfPeer?.nickname ?? "나",
+                    role: self.selfPeer?.role ?? .video,
                     text: text,
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -142,6 +145,7 @@ final class IntercomController: ObservableObject {
                     id: "\(Date().timeIntervalSince1970)-macro",
                     fromPeerId: fromPeerId,
                     nickname: nickname,
+                    role: self.room?.participants.first(where: { $0.peerId == fromPeerId })?.role ?? .video,
                     text: "[\(label)]",
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -242,6 +246,11 @@ final class IntercomController: ObservableObject {
         syncTransmit()
     }
 
+    func setListenMuted(_ on: Bool) {
+        listenMuted = on
+        webrtc.setListenMuted(on)
+    }
+
     func setPttHeld(_ held: Bool) {
         pttHeld = held
         syncTransmit()
@@ -270,6 +279,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-macro-local",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
+                role: self.selfPeer?.role ?? .video,
                 text: "[\(macroId.label)]",
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -286,6 +296,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-text",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
+                role: self.selfPeer?.role ?? .video,
                 text: text,
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -328,6 +339,7 @@ final class IntercomController: ObservableObject {
             id: line.id,
             fromPeerId: line.fromPeerId,
             nickname: line.nickname,
+            role: self.selfPeer?.role ?? .video,
             text: line.text,
             interim: false,
             at: line.at

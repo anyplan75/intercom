@@ -3,6 +3,7 @@ import path from "node:path";
 import express from "express";
 import cors from "cors";
 import type { HealthResponse } from "@intercom/types";
+import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { buildIceConfig } from "./ice";
 import { rooms } from "./rooms";
@@ -53,14 +54,35 @@ export function createHttpApp() {
     res.json(buildIceConfig(userId));
   });
 
+  /** 방 종료 자막 로그 목록 (저장 우선 — 최소 조회) */
+  app.get("/api/caption-logs", (_req, res) => {
+    res.json({ ok: true, logs: captionStore.list() });
+  });
+
+  app.get("/api/caption-logs/:id", (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!id || id.includes("..") || id.includes("/") || id.includes("\\")) {
+      res.status(400).json({ ok: false, message: "잘못된 id" });
+      return;
+    }
+    const log = captionStore.read(id);
+    if (!log) {
+      res.status(404).json({ ok: false, message: "없음" });
+      return;
+    }
+    res.json({ ok: true, log });
+  });
+
   const webOut = resolveWebOutDir();
   if (webOut) {
     console.log(`[intercom-server] serving web UI from ${webOut}`);
+    console.log(`[intercom-server] caption store → ${config.captionStoreDir}`);
     app.use(express.static(webOut, { index: "index.html", fallthrough: true }));
     app.get(/^(?!\/api\/|\/health$|\/socket\.io\/).*/, (_req, res) => {
       res.sendFile(path.join(webOut, "index.html"));
     });
   } else {
+    console.log(`[intercom-server] caption store → ${config.captionStoreDir}`);
     app.use((_req, res) => {
       res.status(404).json({ ok: false, message: "not found" });
     });

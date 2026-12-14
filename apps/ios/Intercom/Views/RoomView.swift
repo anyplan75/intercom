@@ -101,6 +101,13 @@ struct RoomView: View {
                 }
                 .buttonStyle(ToggleButtonStyle(active: controller.muted, danger: true))
             }
+            Button(controller.listenMuted ? "소리 끔(자막만) ON" : "소리 끔(자막만)") {
+                controller.setListenMuted(!controller.listenMuted)
+            }
+            .buttonStyle(ToggleButtonStyle(active: controller.listenMuted))
+            Text("원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.")
+                .font(.caption2)
+                .foregroundStyle(IntercomTheme.muted)
         }
         .padding(12)
         .background(IntercomTheme.panel.opacity(0.9))

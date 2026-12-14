@@ -22,6 +22,8 @@ final class WebRTCManager: NSObject, ObservableObject {
     private var audioTracks: [String: RTCAudioTrack] = [:]
     private var remoteVolumes: [String: Float] = [:]
     private var remoteMuted: [String: Bool] = [:]
+    /// 소리 끔(자막만): 원격 재생만 끔
+    private var listenMuted = false
     private var localAudioTrack: RTCAudioTrack?
     private var iceServers: [RTCIceServer] = []
     private var selfPeerId: String?
@@ -109,6 +111,11 @@ final class WebRTCManager: NSObject, ObservableObject {
 
     func setRemoteMuted(peerId: String, muted: Bool) {
         remoteMuted[peerId] = muted
+        applyChannelGating()
+    }
+
+    func setListenMuted(_ muted: Bool) {
+        listenMuted = muted
         applyChannelGating()
     }
 
@@ -306,7 +313,7 @@ final class WebRTCManager: NSObject, ObservableObject {
             }
             let hear = shouldHear(self: selfPeer, remote: remote)
             let userMute = remoteMuted[peerId] == true
-            track.isEnabled = hear && !userMute
+            track.isEnabled = hear && !userMute && !listenMuted
             // WebRTC iOS에는 트랙 게인이 없어 AVAudioSession/앱 레벨로 근사. 볼륨 맵은 UI 상태 유지.
             _ = remoteVolumes[peerId] ?? 1
         }

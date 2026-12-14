@@ -54,6 +54,8 @@ class WebRtcManager(context: Context) {
     private val remoteAudioTracks = ConcurrentHashMap<String, AudioTrack>()
     private val remoteVolumes = ConcurrentHashMap<String, Float>()
     private val remoteMuted = ConcurrentHashMap<String, Boolean>()
+    /** 소리 끔(자막만): 원격 재생만 끔 */
+    @Volatile private var listenMuted = false
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private var selfPeerId: String? = null
     private var hostPeerId: String? = null
@@ -147,6 +149,11 @@ class WebRtcManager(context: Context) {
 
     fun setRemoteMuted(peerId: String, muted: Boolean) {
         remoteMuted[peerId] = muted
+        applyChannelGating()
+    }
+
+    fun setListenMuted(muted: Boolean) {
+        listenMuted = muted
         applyChannelGating()
     }
 
@@ -308,7 +315,7 @@ class WebRtcManager(context: Context) {
             val remote = participants[peerId]
             val hear = remote != null && shouldHear(self, remote)
             val userMute = remoteMuted[peerId] == true
-            track.setEnabled(hear && !userMute)
+            track.setEnabled(hear && !userMute && !listenMuted)
             // WebRTC Android 오디오 트랙 게인은 제한적 — 볼륨 맵은 상태 유지
             @Suppress("UNUSED_VARIABLE")
             val volume = remoteVolumes[peerId] ?: 1f

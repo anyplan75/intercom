@@ -19,8 +19,15 @@ import {
   type TallySetPayload,
   type TransmitTargetSetPayload,
 } from "@intercom/types";
+import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { rooms } from "./rooms";
+
+function afterPeerLeft(roomId: string, participantCount: number): void {
+  if (participantCount === 0) {
+    captionStore.flushRoom(roomId);
+  }
+}
 
 const TALLIES = new Set(["none", "preview", "program"]);
 const MACROS = new Set(Object.keys(MACRO_LABELS));
@@ -107,6 +114,7 @@ export function attachSignaling(httpServer: HttpServer) {
           hostPeerId: left.room.hostPeerId,
           room: left.room,
         });
+        afterPeerLeft(left.room.roomId, left.room.participants.length);
       }
       if (typeof ack === "function") ack({ ok: true });
     });
@@ -234,14 +242,25 @@ export function attachSignaling(httpServer: HttpServer) {
         if (typeof ack === "function") ack({ ok: true });
         return;
       }
+      const interim = Boolean(payload.interim);
       const event = {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,
         role: ctx.peer.role,
         text: text.slice(0, 500),
-        interim: Boolean(payload.interim),
+        interim,
         at: new Date().toISOString(),
       };
+      if (!interim) {
+        captionStore.append({
+          roomId: ctx.room.roomId,
+          peerId: ctx.peer.peerId,
+          nickname: ctx.peer.nickname,
+          role: ctx.peer.role,
+          text: event.text,
+          timestamp: event.at,
+        });
+      }
       // 발신자 로컬 표시 + 총괄 송신 대상에 맞는 피어만
       for (const sid of rooms.reachableSocketIds(socket.id)) {
         io.to(sid).emit(ServerEvents.captionText, event);
@@ -259,14 +278,23 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "bad_macro", "매크로가 올바르지 않습니다");
         return;
       }
+      const label = MACRO_LABELS[payload.macroId as keyof typeof MACRO_LABELS];
       const event = {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,
         role: ctx.peer.role,
         macroId: payload.macroId,
-        label: MACRO_LABELS[payload.macroId as keyof typeof MACRO_LABELS],
+        label,
         at: new Date().toISOString(),
       };
+      captionStore.append({
+        roomId: ctx.room.roomId,
+        peerId: ctx.peer.peerId,
+        nickname: ctx.peer.nickname,
+        role: ctx.peer.role,
+        text: `[${label}]`,
+        timestamp: event.at,
+      });
       for (const sid of rooms.reachableSocketIds(socket.id)) {
         io.to(sid).emit(ServerEvents.macro, event);
       }
@@ -342,6 +370,7 @@ export function attachSignaling(httpServer: HttpServer) {
     socket.on("disconnect", () => {
       const left = rooms.leave(socket.id);
       if (!left) return;
+      afterPeerLeft(left.room.roomId, left.room.participants.length);
       socket.to(`room:${left.room.roomId}`).emit(ServerEvents.peerLeft, {
         peerId: left.peer.peerId,
         room: left.room,

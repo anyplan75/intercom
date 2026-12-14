@@ -70,6 +70,8 @@ export interface UseIntercomSessionResult {
   pttHeld: boolean;
   handsFree: boolean;
   muted: boolean;
+  /** 원격 재생만 끔 — 자막·상용구·송신은 유지 */
+  listenMuted: boolean;
   level: number;
   volumes: Record<string, number>;
   callFlashPeerId: string | null;
@@ -82,6 +84,7 @@ export interface UseIntercomSessionResult {
   stopAllCall: () => void;
   setHandsFree: (on: boolean) => void;
   setMuted: (on: boolean) => void;
+  setListenMuted: (on: boolean) => void;
   setPttHeld: (held: boolean) => void;
   setVolume: (peerId: string, volume: number) => void;
   callPeer: (peerId: string) => void;
@@ -101,10 +104,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [overallBadge, setOverallBadge] = useState<ConnectionBadge>("local");
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
   const [interimCaption, setInterimCaption] = useState("");
-  const [captionSize, setCaptionSize] = useState<CaptionSize>("md");
+  const [captionSize, setCaptionSize] = useState<CaptionSize>("lg");
   const [pttHeld, setPttHeldState] = useState(false);
   const [handsFree, setHandsFreeState] = useState(false);
   const [muted, setMutedState] = useState(false);
+  const [listenMuted, setListenMutedState] = useState(false);
   const [level, setLevel] = useState(0);
   const [volumes, setVolumes] = useState<Record<string, number>>({});
   const [callFlashPeerId, setCallFlashPeerId] = useState<string | null>(null);
@@ -124,6 +128,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const handsFreeRef = useRef(false);
   const pttHeldRef = useRef(false);
   const mutedRef = useRef(false);
+  const listenMutedRef = useRef(false);
   const volumesRef = useRef<Record<string, number>>({});
 
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
@@ -150,7 +155,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
       const hear =
         Boolean(peer) &&
         Boolean(meshRef.current?.canHear(peerId));
-      el.muted = !hear;
+      // 소리 끔(자막만): 원격 재생만 뮤트 — 자막·상용구·송신 유지
+      el.muted = !hear || listenMutedRef.current;
       void el.play().catch(() => undefined);
     }
   }, []);
@@ -197,6 +203,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     meterRef.current?.detach();
     meterRef.current = null;
     remoteStreams.current.clear();
+    listenMutedRef.current = false;
+    setListenMutedState(false);
     setJoined(false);
     setSelf(null);
     setRoom(null);
@@ -568,6 +576,12 @@ export function useIntercomSession(): UseIntercomSessionResult {
     syncTransmit();
   }, [syncTransmit]);
 
+  const setListenMuted = useCallback((on: boolean) => {
+    listenMutedRef.current = on;
+    setListenMutedState(on);
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
+
   const setPttHeld = useCallback((held: boolean) => {
     pttHeldRef.current = held;
     setPttHeldState(held);
@@ -696,6 +710,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     pttHeld,
     handsFree,
     muted,
+    listenMuted,
     level,
     volumes,
     callFlashPeerId,
@@ -708,6 +723,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     stopAllCall,
     setHandsFree,
     setMuted,
+    setListenMuted,
     setPttHeld,
     setVolume,
     callPeer,

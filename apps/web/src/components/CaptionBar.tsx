@@ -9,10 +9,11 @@ import {
 } from "@intercom/types";
 import type { CaptionLine } from "@/hooks/useIntercomSession";
 
-const SIZE_CLASS: Record<CaptionSize, string> = {
-  sm: "text-sm",
-  md: "text-base",
-  lg: "text-lg",
+/** 기본(lg)=기존 최대. 그룹 자막은 한 단계 더 큼 */
+const BASE_PX: Record<CaptionSize, number> = {
+  sm: 14,
+  md: 16,
+  lg: 18,
 };
 
 export function CaptionBar({
@@ -25,6 +26,8 @@ export function CaptionBar({
   textValue,
   onTextValue,
   onSendText,
+  showSizeControls = false,
+  fillHeight = false,
 }: {
   captions: CaptionLine[];
   interimCaption: string;
@@ -35,11 +38,15 @@ export function CaptionBar({
   textValue: string;
   onTextValue: (v: string) => void;
   onSendText: () => void;
+  showSizeControls?: boolean;
+  /** 폰 기본 화면에서 자막이 절반 비중을 차지 */
+  fillHeight?: boolean;
 }) {
-  // 최신이 위: 확정 자막은 최근 30개를 뒤집어 표시
   const finalsNewestFirst = [...captions.filter((c) => !c.interim)].slice(-30).reverse();
   const remoteInterim = captions.filter((c) => c.interim);
   const listRef = useRef<HTMLDivElement>(null);
+  const basePx = BASE_PX[captionSize];
+  const groupPx = Math.round(basePx * 1.35);
 
   useEffect(() => {
     const el = listRef.current;
@@ -47,37 +54,48 @@ export function CaptionBar({
   }, [finalsNewestFirst[0]?.id, interimCaption, remoteInterim[0]?.id]);
 
   return (
-    <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <section
+      className={`flex min-h-0 flex-col rounded-2xl border border-ink-line bg-ink-panel/80 p-3 ${
+        fillHeight ? "flex-1" : ""
+      }`}
+    >
+      <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
         <h2 className="text-sm font-medium">자막</h2>
-        <div className="flex items-center gap-1 text-xs">
-          {(["sm", "md", "lg"] as CaptionSize[]).map((size) => (
-            <button
-              key={size}
-              type="button"
-              onClick={() => onCaptionSize(size)}
-              className={`rounded-lg px-2 py-1 ${
-                captionSize === size ? "bg-ink-accent text-white" : "bg-ink-bg text-ink-muted"
-              }`}
-            >
-              {size === "sm" ? "작게" : size === "md" ? "보통" : "크게"}
-            </button>
-          ))}
-        </div>
+        {showSizeControls ? (
+          <div className="flex items-center gap-1 text-xs">
+            {(["sm", "md", "lg"] as CaptionSize[]).map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => onCaptionSize(size)}
+                className={`rounded-lg px-2 py-1 ${
+                  captionSize === size ? "bg-ink-accent text-white" : "bg-ink-bg text-ink-muted"
+                }`}
+              >
+                {size === "sm" ? "작게" : size === "md" ? "보통" : "크게"}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div
         ref={listRef}
-        className={`max-h-52 space-y-1.5 overflow-y-auto ${SIZE_CLASS[captionSize]}`}
+        className={`min-h-0 flex-1 space-y-2 overflow-y-auto ${fillHeight ? "" : "max-h-52"}`}
+        style={fillHeight ? { minHeight: "42dvh" } : undefined}
       >
         {finalsNewestFirst.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
-          <p className="text-sm text-ink-muted">아직 자막이 없습니다.</p>
+          <p className="text-ink-muted" style={{ fontSize: basePx }}>
+            아직 자막이 없습니다.
+          </p>
         ) : null}
         {interimCaption ? (
           <CaptionRow
             nickname="나"
             role={interimRole}
             text={interimCaption}
+            basePx={basePx}
+            groupPx={groupPx}
             interim
           />
         ) : null}
@@ -87,6 +105,8 @@ export function CaptionBar({
             nickname={line.nickname}
             role={line.role}
             text={line.text}
+            basePx={basePx}
+            groupPx={groupPx}
             interim
           />
         ))}
@@ -96,12 +116,14 @@ export function CaptionBar({
             nickname={line.nickname}
             role={line.role}
             text={line.text}
+            basePx={basePx}
+            groupPx={groupPx}
           />
         ))}
       </div>
 
       {!speechSupported ? (
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex shrink-0 gap-2">
           <input
             className="min-w-0 flex-1 rounded-xl border border-ink-line bg-ink-bg px-3 py-2 text-sm outline-none ring-ink-accent focus:ring-2"
             placeholder="음성 인식 미지원 — 텍스트 자막 입력"
@@ -122,11 +144,7 @@ export function CaptionBar({
             전송
           </button>
         </div>
-      ) : (
-        <p className="mt-2 text-[11px] text-ink-muted">
-          PTT·핸즈프리 송신 중에만 음성 자막(ko-KR). 그룹별 색·큰 글씨
-        </p>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -135,23 +153,29 @@ function CaptionRow({
   nickname,
   role,
   text,
+  basePx,
+  groupPx,
   interim,
 }: {
   nickname: string;
   role: IntercomRole;
   text: string;
+  basePx: number;
+  groupPx: number;
   interim?: boolean;
 }) {
   const color = ROLE_COLORS[role] || "#94A3B8";
   return (
     <p
       className={`leading-snug font-semibold ${interim ? "italic opacity-90" : ""}`}
-      style={{ color }}
+      style={{ color, fontSize: groupPx }}
     >
-      <span className="mr-1 text-[0.75em] font-bold opacity-80">
+      <span className="mr-1 font-bold opacity-80" style={{ fontSize: basePx * 0.75 }}>
         [{ROLE_LABELS[role]}]
       </span>
-      <span className="opacity-80">{nickname}: </span>
+      <span className="opacity-80" style={{ fontSize: basePx }}>
+        {nickname}:{" "}
+      </span>
       {text}
     </p>
   );
