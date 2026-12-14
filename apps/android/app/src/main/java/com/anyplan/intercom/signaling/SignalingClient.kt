@@ -11,7 +11,9 @@ import com.anyplan.intercom.model.ServerEvents
 import com.anyplan.intercom.model.TallyState
 import io.socket.client.IO
 import io.socket.client.Socket
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -173,33 +175,39 @@ class SignalingClient {
         role: IntercomRole,
         channel: ChannelId,
         peerId: String
-    ): Pair<RoomParticipant, RoomState> = suspendCancellableCoroutine { cont ->
-        val s = socket ?: run {
-            cont.resumeWithException(IllegalStateException("서버에 연결되어 있지 않습니다"))
-            return@suspendCancellableCoroutine
+    ): Pair<RoomParticipant, RoomState> = try {
+        withTimeout(12_000) {
+            suspendCancellableCoroutine { cont ->
+                val s = socket ?: run {
+                    cont.resumeWithException(IllegalStateException("서버에 연결되어 있지 않습니다"))
+                    return@suspendCancellableCoroutine
+                }
+                val payload = JSONObject()
+                    .put("roomId", roomId)
+                    .put("nickname", nickname)
+                    .put("role", role.wire)
+                    .put("channel", channel.wire)
+                    .put("peerId", peerId)
+                s.emit(ClientEvents.ROOM_JOIN, arrayOf(payload), { ack ->
+                    val obj = ack.firstOrNull() as? JSONObject
+                    if (obj == null || !obj.optBoolean("ok", false)) {
+                        cont.resumeWithException(
+                            IllegalStateException(obj?.optString("message") ?: "입장 실패")
+                        )
+                        return@emit
+                    }
+                    val self = parsePeer(obj.optJSONObject("self"))
+                    val room = parseRoom(obj.optJSONObject("room"))
+                    if (self == null || room == null) {
+                        cont.resumeWithException(IllegalStateException("서버 응답이 올바르지 않습니다"))
+                    } else {
+                        cont.resume(self to room)
+                    }
+                })
+            }
         }
-        val payload = JSONObject()
-            .put("roomId", roomId)
-            .put("nickname", nickname)
-            .put("role", role.wire)
-            .put("channel", channel.wire)
-            .put("peerId", peerId)
-        s.emit(ClientEvents.ROOM_JOIN, arrayOf(payload), { ack ->
-            val obj = ack.firstOrNull() as? JSONObject
-            if (obj == null || !obj.optBoolean("ok", false)) {
-                cont.resumeWithException(
-                    IllegalStateException(obj?.optString("message") ?: "입장 실패")
-                )
-                return@emit
-            }
-            val self = parsePeer(obj.optJSONObject("self"))
-            val room = parseRoom(obj.optJSONObject("room"))
-            if (self == null || room == null) {
-                cont.resumeWithException(IllegalStateException("서버 응답이 올바르지 않습니다"))
-            } else {
-                cont.resume(self to room)
-            }
-        })
+    } catch (e: TimeoutCancellationException) {
+        throw IllegalStateException("입장 응답 시간 초과", e)
     }
 
     fun leave() {

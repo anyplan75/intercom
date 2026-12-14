@@ -385,7 +385,9 @@ final class IntercomController: ObservableObject {
         guard let url = URL(string: "\(base)/api/ice-config?userId=\(userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userId)") else {
             throw SignalingError.message("ICE URL 오류")
         }
-        let (data, response) = try await URLSession.shared.data(from: url)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw SignalingError.message("ICE 설정을 가져오지 못했습니다")
         }
