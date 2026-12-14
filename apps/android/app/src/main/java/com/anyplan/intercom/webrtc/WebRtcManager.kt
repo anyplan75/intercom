@@ -5,6 +5,7 @@ import com.anyplan.intercom.model.ChannelId
 import com.anyplan.intercom.model.ConnectionBadge
 import com.anyplan.intercom.model.IceConfigResponse
 import com.anyplan.intercom.model.RoomParticipant
+import com.anyplan.intercom.model.VoiceAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -324,6 +325,9 @@ class WebRtcManager(context: Context) {
 
     private fun shouldHear(self: RoomParticipant, remote: RoomParticipant): Boolean {
         if (remote.muted) return false
+        // 게스트 자막만이면 음성 수신·발신 게이트
+        if (!self.role.isCrew && self.voiceAccess != VoiceAccess.VOICE) return false
+        if (!remote.role.isCrew && remote.voiceAccess != VoiceAccess.VOICE) return false
         if (allCallActive) return true
         if (self.channel == ChannelId.ALL || remote.channel == ChannelId.ALL) return true
         return self.channel == remote.channel

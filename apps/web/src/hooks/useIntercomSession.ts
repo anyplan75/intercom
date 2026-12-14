@@ -6,6 +6,7 @@ import {
   ClientEvents,
   MACRO_LABELS,
   ServerEvents,
+  canEnqueueVoice,
   type CaptionBroadcast,
   type CaptionSize,
   type ChannelId,
@@ -18,6 +19,11 @@ import {
   type RoomState,
   type TallyState,
   type TransmitTarget,
+  type VoiceAccess,
+  type VoiceClipGrantBroadcast,
+  type VoiceClipPlayingBroadcast,
+  type VoiceClipStopBroadcast,
+  type VoiceQueueStateBroadcast,
 } from "@intercom/types";
 import {
   LevelMeter,
@@ -33,6 +39,11 @@ import {
   releaseWakeLock,
   requestWakeLock,
 } from "@/lib/wakeLock";
+import {
+  VoiceClipRecorder,
+  createClipPlayback,
+  type ClipPlayback,
+} from "@/lib/voiceClipRecorder";
 import { WebRtcMesh } from "@/lib/webrtcMesh";
 
 export interface JoinFormValues {
@@ -91,6 +102,12 @@ export interface UseIntercomSessionResult {
   sendMacro: (macroId: MacroId) => void;
   sendTextCaption: (text: string) => void;
   setTransmitTarget: (target: TransmitTarget) => void;
+  setVoiceAccess: (targetPeerId: string, access: VoiceAccess) => void;
+  voiceQueue: VoiceQueueStateBroadcast | null;
+  /** 내 대기 순번(1=다음). 없으면 null. 재생 중이면 0 */
+  myQueuePosition: number | null;
+  cancelVoiceClip: (clipId: string) => void;
+  playingClipMeta: VoiceClipPlayingBroadcast | null;
   audioRefsBind: (peerId: string, el: HTMLAudioElement | null) => void;
 }
 
@@ -113,6 +130,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [volumes, setVolumes] = useState<Record<string, number>>({});
   const [callFlashPeerId, setCallFlashPeerId] = useState<string | null>(null);
   const [remoteAudioAttached, setRemoteAudioAttached] = useState(0);
+  const [voiceQueue, setVoiceQueue] = useState<VoiceQueueStateBroadcast | null>(null);
+  const [playingClipMeta, setPlayingClipMeta] = useState<VoiceClipPlayingBroadcast | null>(
+    null,
+  );
 
   const socketRef = useRef<Socket | null>(null);
   const meshRef = useRef<WebRtcMesh | null>(null);
@@ -130,6 +151,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const mutedRef = useRef(false);
   const listenMutedRef = useRef(false);
   const volumesRef = useRef<Record<string, number>>({});
+  const recorderRef = useRef<VoiceClipRecorder>(new VoiceClipRecorder());
+  const playbackRef = useRef<ClipPlayback | null>(null);
+  const grantClipIdRef = useRef<string | null>(null);
+  const enqueueBusyRef = useRef(false);
 
   const speechSupported = useMemo(() => isSpeechRecognitionSupported(), []);
 
@@ -161,7 +186,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     }
   }, []);
 
-  const isTransmitting = useCallback(() => {
+  /** 로컬 녹음 중(PTT/핸즈프리) — 라이브 메시 송출과 분리. 자막 STT 게이트 */
+  const isRecordingLocal = useCallback(() => {
     return !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
   }, []);
 
@@ -169,20 +195,76 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const syncSpeechCapture = useCallback(() => {
     const speech = speechRef.current;
     if (!speech) return;
-    if (isTransmitting()) {
+    if (isRecordingLocal()) {
       speech.start();
     } else {
       speech.stop();
       setInterimCaption("");
     }
-  }, [isTransmitting]);
+  }, [isRecordingLocal]);
 
-  const syncTransmit = useCallback(() => {
-    const live = isTransmitting();
-    meshRef.current?.setTransmitEnabled(live);
+  const stopClipPlayback = useCallback(async () => {
+    const pb = playbackRef.current;
+    playbackRef.current = null;
+    grantClipIdRef.current = null;
+    pb?.stop();
+    await meshRef.current?.setOutboundOverride(null);
+    meshRef.current?.setTransmitEnabled(false);
+  }, []);
+
+  const enqueueRecordedClip = useCallback(async () => {
+    if (enqueueBusyRef.current) return;
+    enqueueBusyRef.current = true;
+    try {
+      const clip = await recorderRef.current.stop();
+      const me = selfRef.current;
+      const socket = socketRef.current;
+      if (!clip || !me || !socket) return;
+      if (!canEnqueueVoice(me)) return;
+      socket.emit(
+        ClientEvents.voiceClipEnqueue,
+        {
+          mimeType: clip.mimeType,
+          durationMs: clip.durationMs,
+          audioBase64: clip.audioBase64,
+        },
+        (ack: { ok?: boolean; message?: string } | undefined) => {
+          if (ack && ack.ok === false) {
+            setError(ack.message || "음성 큐 등록 실패");
+          }
+        },
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "녹음 처리 실패");
+    } finally {
+      enqueueBusyRef.current = false;
+      // 상한 절단·핸즈프리·PTT 유지 중이면 다음 구간 계속 녹음
+      if ((handsFreeRef.current || pttHeldRef.current) && !mutedRef.current) {
+        recorderRef.current.start();
+        syncSpeechCapture();
+      }
+    }
+  }, [syncSpeechCapture]);
+
+  const syncRecording = useCallback(() => {
     meshRef.current?.setMuted(mutedRef.current);
+    // 라이브 PTT 송출 금지 — 큐 슬롯 grant 때만 메시 송출
+    if (!grantClipIdRef.current) {
+      meshRef.current?.setTransmitEnabled(false);
+    }
+    const want = isRecordingLocal();
+    if (want) {
+      if (!recorderRef.current.recording) {
+        recorderRef.current.start();
+      }
+    } else if (recorderRef.current.recording) {
+      void enqueueRecordedClip();
+    }
     syncSpeechCapture();
-  }, [isTransmitting, syncSpeechCapture]);
+  }, [enqueueRecordedClip, isRecordingLocal, syncSpeechCapture]);
+
+  // 하위 호환 이름 — 녹음 동기화
+  const syncTransmit = syncRecording;
 
   const teardown = useCallback(() => {
     speechRef.current?.stop();
@@ -190,6 +272,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     wakeCleanupRef.current?.();
     wakeCleanupRef.current = null;
     void releaseWakeLock();
+    void stopClipPlayback();
+    void recorderRef.current.stop();
     meshRef.current?.destroy();
     meshRef.current = null;
     if (socketRef.current) {
@@ -205,12 +289,14 @@ export function useIntercomSession(): UseIntercomSessionResult {
     remoteStreams.current.clear();
     listenMutedRef.current = false;
     setListenMutedState(false);
+    setVoiceQueue(null);
+    setPlayingClipMeta(null);
     setJoined(false);
     setSelf(null);
     setRoom(null);
     selfRef.current = null;
     roomRef.current = null;
-  }, []);
+  }, [stopClipPlayback]);
 
   const join = useCallback(
     async (values: JoinFormValues) => {
@@ -273,6 +359,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
         meshRef.current = mesh;
         await mesh.setIceFromConfig(iceConfig);
         mesh.setLocalStream(stream);
+        recorderRef.current.attach(stream);
+        recorderRef.current.setAutoStopHandler(() => {
+          void enqueueRecordedClip();
+        });
 
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error("서버 연결 시간 초과")), 12000);
@@ -497,16 +587,53 @@ export function useIntercomSession(): UseIntercomSessionResult {
           if (payload?.message) setError(payload.message);
         });
 
+        socket.on(ServerEvents.voiceQueueState, (state: VoiceQueueStateBroadcast) => {
+          setVoiceQueue(state);
+        });
+
+        socket.on(ServerEvents.voiceClipPlaying, (payload: VoiceClipPlayingBroadcast) => {
+          setPlayingClipMeta(payload);
+        });
+
+        socket.on(ServerEvents.voiceClipStop, (payload: VoiceClipStopBroadcast) => {
+          setPlayingClipMeta((prev) => (prev?.clipId === payload.clipId ? null : prev));
+          if (grantClipIdRef.current === payload.clipId) {
+            void stopClipPlayback();
+          }
+        });
+
+        socket.on(ServerEvents.voiceClipGrant, (payload: VoiceClipGrantBroadcast) => {
+          void (async () => {
+            try {
+              await stopClipPlayback();
+              grantClipIdRef.current = payload.clipId;
+              const playback = await createClipPlayback(payload.audioBase64, payload.mimeType);
+              playbackRef.current = playback;
+              await mesh.setOutboundOverride(playback.outboundTrack);
+              mesh.setTransmitEnabled(true);
+              await playback.ended;
+              if (grantClipIdRef.current === payload.clipId) {
+                socket.emit(ClientEvents.voiceClipEnded, { clipId: payload.clipId });
+                await stopClipPlayback();
+              }
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "클립 송출 실패");
+              socket.emit(ClientEvents.voiceClipEnded, { clipId: payload.clipId });
+              await stopClipPlayback();
+            }
+          })();
+        });
+
         if (speechSupported) {
           speechRef.current = createSpeechRecognizer({
             onInterim: (text) => {
-              // 루프백·지연 결과 무시 — PTT/핸즈프리 송신 중만 자막 송신
-              if (!isTransmitting()) return;
+              // 루프백·지연 결과 무시 — 로컬 녹음(PTT/핸즈프리) 중만 자막 송신
+              if (!isRecordingLocal()) return;
               setInterimCaption(text);
               socket.emit(ClientEvents.captionText, { text, interim: true });
             },
             onFinal: (text) => {
-              if (!isTransmitting()) {
+              if (!isRecordingLocal()) {
                 setInterimCaption("");
                 return;
               }
@@ -534,7 +661,17 @@ export function useIntercomSession(): UseIntercomSessionResult {
         setJoining(false);
       }
     },
-    [applyRemoteAudioGraph, isTransmitting, pushFinalCaption, speechSupported, syncSpeechCapture, syncTransmit, teardown],
+    [
+      applyRemoteAudioGraph,
+      enqueueRecordedClip,
+      isRecordingLocal,
+      pushFinalCaption,
+      speechSupported,
+      stopClipPlayback,
+      syncSpeechCapture,
+      syncTransmit,
+      teardown,
+    ],
   );
 
   const leave = useCallback(() => {
@@ -653,6 +790,23 @@ export function useIntercomSession(): UseIntercomSessionResult {
     applyRemoteAudioGraph();
   }, [applyRemoteAudioGraph]);
 
+  const setVoiceAccess = useCallback((targetPeerId: string, access: VoiceAccess) => {
+    socketRef.current?.emit(ClientEvents.voiceAccessSet, { targetPeerId, access });
+  }, []);
+
+  const cancelVoiceClip = useCallback((clipId: string) => {
+    socketRef.current?.emit(ClientEvents.voiceClipCancel, { clipId });
+  }, []);
+
+  const myQueuePosition = useMemo(() => {
+    const me = self?.peerId;
+    if (!me || !voiceQueue) return null;
+    if (voiceQueue.playing?.fromPeerId === me) return 0;
+    const mine = voiceQueue.waiting.filter((c) => c.fromPeerId === me);
+    if (mine.length === 0) return null;
+    return Math.min(...mine.map((c) => c.position));
+  }, [self?.peerId, voiceQueue]);
+
   const audioRefsBind = useCallback((peerId: string, el: HTMLAudioElement | null) => {
     if (!el) {
       audioEls.current.delete(peerId);
@@ -730,6 +884,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
     sendMacro,
     sendTextCaption,
     setTransmitTarget,
+    setVoiceAccess,
+    voiceQueue,
+    myQueuePosition,
+    cancelVoiceClip,
+    playingClipMeta,
     audioRefsBind,
   };
 }

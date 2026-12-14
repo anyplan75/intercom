@@ -7,6 +7,7 @@ import {
   normalizeChannel,
   normalizeRole,
   normalizeTransmitTarget,
+  normalizeVoiceAccess,
   type CallPingPayload,
   type CaptionTextPayload,
   type ChannelSetPayload,
@@ -18,10 +19,15 @@ import {
   type SignalOfferPayload,
   type TallySetPayload,
   type TransmitTargetSetPayload,
+  type VoiceAccessSetPayload,
+  type VoiceClipCancelPayload,
+  type VoiceClipEndedPayload,
+  type VoiceClipEnqueuePayload,
 } from "@intercom/types";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { rooms } from "./rooms";
+import { voiceQueue } from "./voiceQueue";
 
 function afterPeerLeft(roomId: string, participantCount: number): void {
   if (participantCount === 0) {
@@ -49,6 +55,32 @@ export function attachSignaling(httpServer: HttpServer) {
       config.corsOrigin.length > 0
         ? { origin: config.corsOrigin, credentials: true }
         : { origin: true },
+    // 짧은 음성 클립(base64) 허용
+    maxHttpBufferSize: 2e6,
+  });
+
+  voiceQueue.setHandlers({
+    onState: (roomId, state) => {
+      io.to(`room:${roomId}`).emit(ServerEvents.voiceQueueState, state);
+    },
+    onGrant: (socketId, grant) => {
+      io.to(socketId).emit(ServerEvents.voiceClipGrant, grant);
+    },
+    onPlaying: (roomId, clip) => {
+      const payload = {
+        clipId: clip.clipId,
+        fromPeerId: clip.fromPeerId,
+        nickname: clip.nickname,
+        role: clip.role,
+        durationMs: clip.durationMs,
+        priority: clip.priority,
+        at: new Date().toISOString(),
+      };
+      io.to(`room:${roomId}`).emit(ServerEvents.voiceClipPlaying, payload);
+    },
+    onStop: (roomId, clipId, reason) => {
+      io.to(`room:${roomId}`).emit(ServerEvents.voiceClipStop, { clipId, reason });
+    },
   });
 
   io.on("connection", (socket) => {
@@ -96,6 +128,9 @@ export function attachSignaling(httpServer: HttpServer) {
         hostPeerId: result.room.hostPeerId,
         room: result.room,
       });
+
+      // 입장 직후 현재 음성 큐 스냅샷
+      socket.emit(ServerEvents.voiceQueueState, voiceQueue.getState(result.room.roomId));
 
       if (typeof ack === "function") {
         ack({ ok: true, self: result.peer, room: result.room });
@@ -228,6 +263,88 @@ export function attachSignaling(httpServer: HttpServer) {
       }
       const ctx = rooms.getBySocket(socket.id)!;
       io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: result });
+      if (typeof ack === "function") ack({ ok: true });
+    });
+
+    socket.on(ClientEvents.voiceAccessSet, (payload: VoiceAccessSetPayload, ack?) => {
+      const access = normalizeVoiceAccess(payload?.access);
+      if (!payload?.targetPeerId || !access) {
+        fail(socket, ack, "bad_access", "targetPeerId와 access가 필요합니다");
+        return;
+      }
+      const result = rooms.setVoiceAccess(socket.id, payload.targetPeerId, access);
+      if ("error" in result) {
+        fail(
+          socket,
+          ack,
+          result.error,
+          result.error === "forbidden"
+            ? "총괄만 게스트 음성 권한을 바꿀 수 있습니다"
+            : "대상 참가자를 찾을 수 없습니다",
+        );
+        return;
+      }
+      const ctx = rooms.getBySocket(socket.id)!;
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, {
+        peer: result.target,
+      });
+      if (typeof ack === "function") ack({ ok: true });
+    });
+
+    socket.on(ClientEvents.voiceClipEnqueue, (payload: VoiceClipEnqueuePayload, ack?) => {
+      const ctx = rooms.getBySocket(socket.id);
+      if (!ctx) {
+        fail(socket, ack, "not_in_room", "방에 입장한 뒤 사용하세요");
+        return;
+      }
+      const result = voiceQueue.enqueue({
+        roomId: ctx.room.roomId,
+        peer: ctx.peer,
+        mimeType: payload?.mimeType || "audio/webm",
+        durationMs: payload?.durationMs || 0,
+        audioBase64: payload?.audioBase64 || "",
+      });
+      if (!result.ok) {
+        fail(socket, ack, result.code, result.message);
+        return;
+      }
+      if (typeof ack === "function") {
+        ack({ ok: true, clipId: result.clipId, queue: result.state });
+      }
+    });
+
+    socket.on(ClientEvents.voiceClipCancel, (payload: VoiceClipCancelPayload, ack?) => {
+      const ctx = rooms.getBySocket(socket.id);
+      if (!ctx) {
+        fail(socket, ack, "not_in_room", "방에 입장한 뒤 사용하세요");
+        return;
+      }
+      if (!payload?.clipId) {
+        fail(socket, ack, "bad_clip", "clipId가 필요합니다");
+        return;
+      }
+      const result = voiceQueue.cancel(
+        ctx.room.roomId,
+        payload.clipId,
+        ctx.peer.peerId,
+        ctx.peer.role === "lead",
+      );
+      if (!result.ok) {
+        fail(socket, ack, result.code, result.message);
+        return;
+      }
+      if (typeof ack === "function") ack({ ok: true, queue: result.state });
+    });
+
+    socket.on(ClientEvents.voiceClipEnded, (payload: VoiceClipEndedPayload, ack?) => {
+      const ctx = rooms.getBySocket(socket.id);
+      if (!ctx) {
+        fail(socket, ack, "not_in_room", "방에 입장한 뒤 사용하세요");
+        return;
+      }
+      if (payload?.clipId) {
+        voiceQueue.ended(ctx.room.roomId, payload.clipId, ctx.peer.peerId);
+      }
       if (typeof ack === "function") ack({ ok: true });
     });
 

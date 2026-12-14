@@ -5,7 +5,9 @@ import {
   ROLE_LABELS,
   canControlAllCall,
   canControlTally,
+  canEnqueueVoice,
   canSetTransmitTarget,
+  canSetVoiceAccess,
 } from "@intercom/types";
 import type { UseIntercomSessionResult } from "@/hooks/useIntercomSession";
 import { AllCallBanner } from "./AllCallBanner";
@@ -17,8 +19,10 @@ import { LevelMeterView } from "./LevelMeterView";
 import { MacroBar } from "./MacroBar";
 import { ParticipantDrawer } from "./ParticipantDrawer";
 import { QrInviteModal } from "./QrInviteModal";
+import { StageMonitor } from "./StageMonitor";
 import { TallyPanel } from "./TallyPanel";
 import { TransmitTargetBar } from "./TransmitTargetBar";
+import { VoiceQueueBar } from "./VoiceQueueBar";
 
 function selfTallyClass(tally: string): string {
   if (tally === "preview") return "tally-preview";
@@ -58,12 +62,18 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     sendMacro,
     sendTextCaption,
     setTransmitTarget,
+    setVoiceAccess,
+    voiceQueue,
+    myQueuePosition,
+    cancelVoiceClip,
+    playingClipMeta,
     audioRefsBind,
   } = session;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [monitorOpen, setMonitorOpen] = useState(false);
   const [textCaption, setTextCaption] = useState("");
 
   if (!self || !room) return null;
@@ -71,21 +81,34 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
   const canTally = canControlTally(self.role);
   const canAllCall = canControlAllCall(self.role);
   const canTransmitTarget = canSetTransmitTarget(self.role);
+  const canVoiceAccess = canSetVoiceAccess(self.role);
+  const canSpeak = canEnqueueVoice(self);
 
   return (
     <div
       className={`mx-auto flex h-dvh max-h-dvh w-full max-w-3xl flex-col gap-2 overflow-hidden px-3 py-3 ${selfTallyClass(self.tally)}`}
     >
-      {/* 기본: 짧은 헤더 */}
       <header className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">
             {self.nickname} · {ROLE_LABELS[self.role]}
+            {self.role === "guest"
+              ? self.voiceAccess === "voice"
+                ? " · 음성+자막"
+                : " · 자막만"
+              : ""}
           </p>
           <p className="text-[11px] text-ink-muted">Room {room.roomId}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <ConnectionBadgeView badge={overallBadge} />
+          <button
+            type="button"
+            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm font-semibold"
+            onClick={() => setMonitorOpen(true)}
+          >
+            모니터
+          </button>
           <button
             type="button"
             className={`rounded-xl px-3 py-1.5 text-sm ${
@@ -105,7 +128,6 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </header>
 
-      {/* 올콜 진행 중만 기본 화면에 표시 — 시작/정지는 기타 */}
       {room.allCallActive ? (
         <div className="shrink-0">
           <AllCallBanner
@@ -121,22 +143,38 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         <ChannelTabs active={self.channel} onChange={setChannel} />
       </div>
 
-      {/* 필수: 레벨 + PTT/핸즈프리/뮤트 */}
+      <VoiceQueueBar
+        queue={voiceQueue}
+        selfPeerId={self.peerId}
+        myPosition={myQueuePosition}
+        onCancel={cancelVoiceClip}
+      />
+
       <section className="shrink-0 rounded-2xl border border-ink-line bg-ink-panel/80 p-2.5">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-xs text-ink-muted">
-            {muted ? "전체 뮤트" : handsFree ? "핸즈프리" : pttHeld ? "PTT ON" : "대기"}
+            {!canSpeak
+              ? "자막만 (음성 권한 없음)"
+              : muted
+                ? "전체 뮤트"
+                : handsFree
+                  ? "핸즈프리 녹음"
+                  : pttHeld
+                    ? "녹음 중 → 큐"
+                    : "대기 (로컬 녹음 후 순차 송출)"}
           </span>
         </div>
-        <LevelMeterView level={muted ? 0 : level} />
+        <LevelMeterView level={muted || !canSpeak ? 0 : level} />
         <div className="mt-2 grid grid-cols-3 gap-2">
           <button
             type="button"
-            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
+            disabled={!canSpeak || muted}
+            className={`rounded-xl px-2 py-3 text-sm font-semibold disabled:opacity-40 ${
               pttHeld ? "bg-emerald-500 text-black" : "border border-ink-line bg-ink-bg"
             }`}
             onPointerDown={(e) => {
               e.preventDefault();
+              if (!canSpeak || muted) return;
               setPttHeld(true);
             }}
             onPointerUp={() => setPttHeld(false)}
@@ -147,7 +185,8 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
           </button>
           <button
             type="button"
-            className={`rounded-xl px-2 py-3 text-sm font-semibold ${
+            disabled={!canSpeak || muted}
+            className={`rounded-xl px-2 py-3 text-sm font-semibold disabled:opacity-40 ${
               handsFree ? "bg-ink-accent text-white" : "border border-ink-line bg-ink-bg"
             }`}
             onClick={() => setHandsFree(!handsFree)}
@@ -166,7 +205,6 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </section>
 
-      {/* 기타·설정: 대화 무관 UI */}
       {moreOpen ? (
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
           <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
@@ -230,6 +268,13 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             >
               QR 초대
             </button>
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-2 text-sm font-semibold"
+              onClick={() => setMonitorOpen(true)}
+            >
+              모니터 모드
+            </button>
           </div>
           {canTally ? (
             <TallyPanel participants={room.participants} onSet={setTally} />
@@ -242,7 +287,6 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       ) : (
         <>
-          {/* 자막 ≈ 화면 절반 */}
           <CaptionBar
             captions={captions}
             interimCaption={interimCaption}
@@ -259,7 +303,6 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             showSizeControls={false}
             fillHeight
           />
-          {/* 역할별 핵심 상용구 */}
           <MacroBar role={self.role} onSend={sendMacro} compact />
         </>
       )}
@@ -287,9 +330,21 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         callFlashPeerId={callFlashPeerId}
         onVolume={setVolume}
         onCall={callPeer}
+        canSetVoiceAccess={canVoiceAccess}
+        onVoiceAccess={setVoiceAccess}
       />
 
       <QrInviteModal open={qrOpen} roomId={room.roomId} onClose={() => setQrOpen(false)} />
+
+      <StageMonitor
+        open={monitorOpen}
+        onClose={() => setMonitorOpen(false)}
+        captions={captions}
+        interimCaption={interimCaption}
+        interimRole={self.role}
+        playing={playingClipMeta}
+        roomId={room.roomId}
+      />
     </div>
   );
 }
