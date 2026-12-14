@@ -1,0 +1,470 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0E304E7D6320CCC5F39F4851 /* IntercomModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */; };
+		0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0960AFA3A89CA65FD2A40C69 /* RoomView.swift */; };
+		1983C46B0EF625835040A973 /* IntercomController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33BD349A2418AAC85EF2441E /* IntercomController.swift */; };
+		65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */; };
+		72211E60ECC8E2F166DC0DAF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1823CCAFA4C0AD65F233608E /* ContentView.swift */; };
+		7953F939A109F19AED95646A /* SignalingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EFA974564721D327E4FE911 /* SignalingClient.swift */; };
+		7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6014CB8774C112CEA4E93983 /* JoinView.swift */; };
+		89ECDC26BF0095293480FB25 /* IntercomApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075777FB60162D2FBBEE5124 /* IntercomApp.swift */; };
+		9E5714F8C23B78E8FDCA1485 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B26967FD02FB4032AAB1CE3A /* Assets.xcassets */; };
+		9E70EF0E999658091B12E36C /* IntercomTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */; };
+		B40120F1AA64B7E271E7B8A6 /* WebRTCManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */; };
+		B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */; };
+		B964DC7642206ADBEA1C0F20 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91FDDE9E624C31A3DE789E2B /* Components.swift */; };
+		C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */; };
+		DAE3A905A16E56F565BE4348 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */; };
+		E7E45415003FF7C91CAC3CF9 /* SocketIO in Frameworks */ = {isa = PBXBuildFile; productRef = 26EB586B91DF002FB136BE56 /* SocketIO */; };
+		EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF7A985011B57F91435B832 /* StageMonitorView.swift */; };
+		F208589B460757DC978EFD4A /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 0BBB6B2187DA2467FFFB6BA4 /* WebRTC */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		075777FB60162D2FBBEE5124 /* IntercomApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomApp.swift; sourceTree = "<group>"; };
+		0960AFA3A89CA65FD2A40C69 /* RoomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomView.swift; sourceTree = "<group>"; };
+		1823CCAFA4C0AD65F233608E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizerManager.swift; sourceTree = "<group>"; };
+		33BD349A2418AAC85EF2441E /* IntercomController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomController.swift; sourceTree = "<group>"; };
+		5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeImage.swift; sourceTree = "<group>"; };
+		6014CB8774C112CEA4E93983 /* JoinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinView.swift; sourceTree = "<group>"; };
+		68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCManager.swift; sourceTree = "<group>"; };
+		795F4C963C4ABF97BB178850 /* Intercom.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Intercom.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantSheet.swift; sourceTree = "<group>"; };
+		91FDDE9E624C31A3DE789E2B /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomTheme.swift; sourceTree = "<group>"; };
+		9EFA974564721D327E4FE911 /* SignalingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalingClient.swift; sourceTree = "<group>"; };
+		B26967FD02FB4032AAB1CE3A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
+		DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomModels.swift; sourceTree = "<group>"; };
+		FCF7A985011B57F91435B832 /* StageMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMonitorView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		210C530D64223C0E90E9BA02 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E7E45415003FF7C91CAC3CF9 /* SocketIO in Frameworks */,
+				F208589B460757DC978EFD4A /* WebRTC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		08F7700C4DF2BE63BD575900 = {
+			isa = PBXGroup;
+			children = (
+				0EB5C683AA88744575B273DC /* Intercom */,
+				58379A3F6E33D7571A23BA84 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0EB5C683AA88744575B273DC /* Intercom */ = {
+			isa = PBXGroup;
+			children = (
+				B26967FD02FB4032AAB1CE3A /* Assets.xcassets */,
+				075777FB60162D2FBBEE5124 /* IntercomApp.swift */,
+				61A99F0EAD61347825CC7D0C /* Models */,
+				A4AEA02B90BD1E9A75CBC8C3 /* Services */,
+				64B3C31C822828F9939D3CF5 /* Theme */,
+				C6EC5B28B83083738D2D00A8 /* Utilities */,
+				3FE160C18D5A5407851AE371 /* Views */,
+			);
+			path = Intercom;
+			sourceTree = "<group>";
+		};
+		3FE160C18D5A5407851AE371 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				91FDDE9E624C31A3DE789E2B /* Components.swift */,
+				1823CCAFA4C0AD65F233608E /* ContentView.swift */,
+				6014CB8774C112CEA4E93983 /* JoinView.swift */,
+				8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */,
+				0960AFA3A89CA65FD2A40C69 /* RoomView.swift */,
+				FCF7A985011B57F91435B832 /* StageMonitorView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		58379A3F6E33D7571A23BA84 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				795F4C963C4ABF97BB178850 /* Intercom.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		61A99F0EAD61347825CC7D0C /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		64B3C31C822828F9939D3CF5 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		A4AEA02B90BD1E9A75CBC8C3 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */,
+				33BD349A2418AAC85EF2441E /* IntercomController.swift */,
+				9EFA974564721D327E4FE911 /* SignalingClient.swift */,
+				28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */,
+				68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		C6EC5B28B83083738D2D00A8 /* Utilities */ = {
+			isa = PBXGroup;
+			children = (
+				5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */,
+			);
+			path = Utilities;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F9364286165B2E83AB961BBC /* Intercom */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9D70A2F3EFB4A5C58D3965FD /* Build configuration list for PBXNativeTarget "Intercom" */;
+			buildPhases = (
+				87BABD81BBAFE84E9757904B /* Sources */,
+				098F348A026A0BCF3D34AE41 /* Resources */,
+				210C530D64223C0E90E9BA02 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Intercom;
+			packageProductDependencies = (
+				26EB586B91DF002FB136BE56 /* SocketIO */,
+				0BBB6B2187DA2467FFFB6BA4 /* WebRTC */,
+			);
+			productName = Intercom;
+			productReference = 795F4C963C4ABF97BB178850 /* Intercom.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FEB6135F16472A4B579A0231 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					F9364286165B2E83AB961BBC = {
+						DevelopmentTeam = ZJYZ656BL8;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = C480F95FA0C38A74FFB01804 /* Build configuration list for PBXProject "Intercom" */;
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				ko,
+			);
+			mainGroup = 08F7700C4DF2BE63BD575900;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CF375A902271B305B5732C5C /* XCRemoteSwiftPackageReference "socket.io-client-swift" */,
+				9658ED73768A5D79FC95D28E /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 58379A3F6E33D7571A23BA84 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F9364286165B2E83AB961BBC /* Intercom */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		098F348A026A0BCF3D34AE41 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9E5714F8C23B78E8FDCA1485 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		87BABD81BBAFE84E9757904B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DAE3A905A16E56F565BE4348 /* AudioSessionManager.swift in Sources */,
+				B964DC7642206ADBEA1C0F20 /* Components.swift in Sources */,
+				72211E60ECC8E2F166DC0DAF /* ContentView.swift in Sources */,
+				89ECDC26BF0095293480FB25 /* IntercomApp.swift in Sources */,
+				1983C46B0EF625835040A973 /* IntercomController.swift in Sources */,
+				0E304E7D6320CCC5F39F4851 /* IntercomModels.swift in Sources */,
+				9E70EF0E999658091B12E36C /* IntercomTheme.swift in Sources */,
+				7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */,
+				B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */,
+				65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */,
+				0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */,
+				7953F939A109F19AED95646A /* SignalingClient.swift in Sources */,
+				C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */,
+				EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */,
+				B40120F1AA64B7E271E7B8A6 /* WebRTCManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		17F11D7114F07A7C2A2AE7A6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = ZJYZ656BL8;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		1B1A6A3FD6E373F53EF7BCBC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Intercom/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.anyplan.intercom;
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		260844BC1B21744C65364E1D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = ZJYZ656BL8;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		47C805FB7A158D31FE1A6F6E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Intercom/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.anyplan.intercom;
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9D70A2F3EFB4A5C58D3965FD /* Build configuration list for PBXNativeTarget "Intercom" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1B1A6A3FD6E373F53EF7BCBC /* Debug */,
+				47C805FB7A158D31FE1A6F6E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C480F95FA0C38A74FFB01804 /* Build configuration list for PBXProject "Intercom" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				260844BC1B21744C65364E1D /* Debug */,
+				17F11D7114F07A7C2A2AE7A6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		9658ED73768A5D79FC95D28E /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 137.0.0;
+			};
+		};
+		CF375A902271B305B5732C5C /* XCRemoteSwiftPackageReference "socket.io-client-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/socketio/socket.io-client-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 16.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0BBB6B2187DA2467FFFB6BA4 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 9658ED73768A5D79FC95D28E /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+		26EB586B91DF002FB136BE56 /* SocketIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CF375A902271B305B5732C5C /* XCRemoteSwiftPackageReference "socket.io-client-swift" */;
+			productName = SocketIO;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = FEB6135F16472A4B579A0231 /* Project object */;
+}
