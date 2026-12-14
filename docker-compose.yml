@@ -1,0 +1,27 @@
+# 스마트인터컴 — 시그널링 서버 (+ 선택 TURN)
+# 사용: cp .env.example .env 후 docker compose up --build
+services:
+  server:
+    build: .
+    ports:
+      - "${PORT:-3100}:3100"
+    env_file:
+      - .env
+    environment:
+      PORT: "3100"
+    restart: unless-stopped
+
+  # TURN이 필요할 때만 켜세요. TURN_SECRET / TURN_URLS 를 .env에 맞춥니다.
+  # coturn:
+  #   image: coturn/coturn:4.6.2
+  #   network_mode: host
+  #   command:
+  #     - -n
+  #     - --log-file=stdout
+  #     - --fingerprint
+  #     - --lt-cred-mech
+  #     - --use-auth-secret
+  #     - --static-auth-secret=${TURN_SECRET}
+  #     - --realm=${TURN_REALM:-intercom}
+  #     - --listening-port=3478
+  #   restart: unless-stopped

@@ -1,0 +1,21 @@
+{
+  "name": "intercom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "스마트인터컴 — WebRTC 시그널링 서버와 클라이언트 모노레포",
+  "workspaces": [
+    "types",
+    "server"
+  ],
+  "scripts": {
+    "build": "npm run build -w @intercom/types && npm run build -w @intercom/server",
+    "build:types": "npm run build -w @intercom/types",
+    "build:server": "npm run build -w @intercom/server",
+    "dev": "npm run build:types && npm run dev -w @intercom/server",
+    "start": "npm run start -w @intercom/server",
+    "typecheck": "npm run typecheck -w @intercom/types && npm run typecheck -w @intercom/server"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
