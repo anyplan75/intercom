@@ -22,6 +22,9 @@ npm run dev:server   # :3100
 npm run dev:web      # :3000
 ```
 
+집·외부: Tailscale Funnel으로 `:3100`(시그널링)·`:3000`(웹 `:8443`)을 공개합니다. 상세는 `전체구조안내서.md` §8-1.
+서버 URL 예: `https://juns-macmini.tail894959.ts.net`
+
 ## 실행 (iOS)
 
 ```bash
