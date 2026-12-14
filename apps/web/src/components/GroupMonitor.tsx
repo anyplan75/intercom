@@ -97,6 +97,7 @@ export function GroupMonitor({
                     </p>
                     <p className="text-[11px] text-ink-muted">
                       {CHANNEL_LABELS[p.channel] || p.channel}
+                      {p.branchPath ? ` · ${p.branchPath}` : ""}
                       {p.role === "lead" && p.transmitTarget !== "all"
                         ? ` · →${p.transmitTarget === "lead" ? "총괄" : ROLE_LABELS[p.transmitTarget]}`
                         : ""}

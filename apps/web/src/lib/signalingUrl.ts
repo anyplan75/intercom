@@ -29,3 +29,8 @@ export function iceConfigUrl(serverUrl: string, userId: string): string {
   const q = encodeURIComponent(userId);
   return `${base}/api/ice-config?userId=${q}`;
 }
+
+/** 계약 티어·기능 플래그 */
+export function featuresUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/features`;
+}

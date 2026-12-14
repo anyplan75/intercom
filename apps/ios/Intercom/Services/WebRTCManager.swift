@@ -187,7 +187,7 @@ final class WebRTCManager: NSObject, ObservableObject {
                 peerId: peerId,
                 socketId: "",
                 nickname: String(peerId.prefix(6)),
-                role: .video,
+                role: .crew,
                 channel: .ALL,
                 muted: false,
                 tally: .none,

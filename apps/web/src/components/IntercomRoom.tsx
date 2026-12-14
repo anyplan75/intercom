@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ROLE_LABELS,
   canControlAllCall,
@@ -8,6 +8,7 @@ import {
   canEnqueueVoice,
   canSetTransmitTarget,
   canSetVoiceAccess,
+  isOpsRole,
 } from "@intercom/types";
 import type { UseIntercomSessionResult } from "@/hooks/useIntercomSession";
 import { AllCallBanner } from "./AllCallBanner";
@@ -19,6 +20,7 @@ import { LevelMeterView } from "./LevelMeterView";
 import { MacroBar } from "./MacroBar";
 import { ParticipantDrawer } from "./ParticipantDrawer";
 import { QrInviteModal } from "./QrInviteModal";
+import { SituationRoom } from "./SituationRoom";
 import { StageMonitor } from "./StageMonitor";
 import { TallyPanel } from "./TallyPanel";
 import { TransmitTargetBar } from "./TransmitTargetBar";
@@ -74,7 +76,14 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
   const [qrOpen, setQrOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [monitorOpen, setMonitorOpen] = useState(false);
+  const [situationOpen, setSituationOpen] = useState(false);
   const [textCaption, setTextCaption] = useState("");
+
+  const isOps = Boolean(self && isOpsRole(self.role));
+
+  useEffect(() => {
+    if (isOps) setSituationOpen(true);
+  }, [isOps]);
 
   if (!self || !room) return null;
 
@@ -92,7 +101,8 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">
             {self.nickname} · {ROLE_LABELS[self.role]}
-            {self.role === "guest"
+            {self.branchPath ? ` · ${self.branchPath}` : ""}
+            {self.role === "guest" || self.role === "ops"
               ? self.voiceAccess === "voice"
                 ? " · 음성+자막"
                 : " · 자막만"
@@ -102,13 +112,23 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <ConnectionBadgeView badge={overallBadge} />
-          <button
-            type="button"
-            className="rounded-xl border border-ink-line px-3 py-1.5 text-sm font-semibold"
-            onClick={() => setMonitorOpen(true)}
-          >
-            모니터
-          </button>
+          {isOps ? (
+            <button
+              type="button"
+              className="rounded-xl border border-violet-400/50 px-3 py-1.5 text-sm font-semibold text-violet-200"
+              onClick={() => setSituationOpen(true)}
+            >
+              상황실
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rounded-xl border border-ink-line px-3 py-1.5 text-sm font-semibold"
+              onClick={() => setMonitorOpen(true)}
+            >
+              모니터
+            </button>
+          )}
           <button
             type="button"
             className={`rounded-xl px-3 py-1.5 text-sm ${
@@ -337,11 +357,22 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
       <QrInviteModal open={qrOpen} roomId={room.roomId} onClose={() => setQrOpen(false)} />
 
       <StageMonitor
-        open={monitorOpen}
+        open={monitorOpen && !isOps}
         onClose={() => setMonitorOpen(false)}
         captions={captions}
         interimCaption={interimCaption}
         interimRole={self.role}
+        playing={playingClipMeta}
+        roomId={room.roomId}
+      />
+
+      <SituationRoom
+        open={situationOpen && isOps}
+        onClose={() => setSituationOpen(false)}
+        captions={captions}
+        interimCaption={interimCaption}
+        interimRole={self.role}
+        interimBranch={self.branchPath}
         playing={playingClipMeta}
         roomId={room.roomId}
       />

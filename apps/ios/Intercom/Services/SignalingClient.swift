@@ -134,7 +134,7 @@ final class SignalingClient: ObservableObject {
                   let text = dict["text"] as? String else { return }
             let interim = dict["interim"] as? Bool ?? false
             let at = dict["at"] as? String ?? ISO8601DateFormatter().string(from: Date())
-            let role = IntercomRole.fromWire(dict["role"] as? String ?? "video")
+            let role = IntercomRole.fromWire(dict["role"] as? String ?? "crew")
             let line = CaptionLine(
                 id: "\(at)-\(fromPeerId)-\(interim ? "i" : "f")",
                 fromPeerId: fromPeerId,

@@ -5,7 +5,7 @@ struct JoinView: View {
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var roomId: String = ""
     @State private var nickname: String = ""
-    @State private var role: IntercomRole = .video
+    @State private var role: IntercomRole = .crew
     @State private var channel: ChannelId = .VIDEO
 
     var body: some View {

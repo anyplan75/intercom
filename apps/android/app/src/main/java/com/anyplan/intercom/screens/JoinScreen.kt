@@ -55,7 +55,7 @@ fun JoinScreen(controller: IntercomController) {
     var serverUrl by remember { mutableStateOf("http://127.0.0.1:3100") }
     var roomId by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf(IntercomRole.VIDEO) }
+    var role by remember { mutableStateOf(IntercomRole.CREW) }
     var channel by remember { mutableStateOf(ChannelId.VIDEO) }
 
     LaunchedEffect(pendingRoom) {

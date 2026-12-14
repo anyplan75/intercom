@@ -82,7 +82,7 @@ final class IntercomController: ObservableObject {
                     id: "\(Date().timeIntervalSince1970)-local",
                     fromPeerId: self.selfPeer?.peerId ?? "local",
                     nickname: self.selfPeer?.nickname ?? "나",
-                    role: self.selfPeer?.role ?? .video,
+                    role: self.selfPeer?.role ?? .crew,
                     text: text,
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -145,7 +145,7 @@ final class IntercomController: ObservableObject {
                     id: "\(Date().timeIntervalSince1970)-macro",
                     fromPeerId: fromPeerId,
                     nickname: nickname,
-                    role: self.room?.participants.first(where: { $0.peerId == fromPeerId })?.role ?? .video,
+                    role: self.room?.participants.first(where: { $0.peerId == fromPeerId })?.role ?? .crew,
                     text: "[\(label)]",
                     interim: false,
                     at: ISO8601DateFormatter().string(from: Date())
@@ -279,7 +279,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-macro-local",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
-                role: self.selfPeer?.role ?? .video,
+                role: self.selfPeer?.role ?? .crew,
                 text: "[\(macroId.label)]",
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -296,7 +296,7 @@ final class IntercomController: ObservableObject {
                 id: "\(Date().timeIntervalSince1970)-text",
                 fromPeerId: selfPeer?.peerId ?? "local",
                 nickname: selfPeer?.nickname ?? "나",
-                role: self.selfPeer?.role ?? .video,
+                role: self.selfPeer?.role ?? .crew,
                 text: text,
                 interim: false,
                 at: ISO8601DateFormatter().string(from: Date())
@@ -339,7 +339,7 @@ final class IntercomController: ObservableObject {
             id: line.id,
             fromPeerId: line.fromPeerId,
             nickname: line.nickname,
-            role: self.selfPeer?.role ?? .video,
+            role: self.selfPeer?.role ?? .crew,
             text: line.text,
             interim: false,
             at: line.at

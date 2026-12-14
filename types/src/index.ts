@@ -4,26 +4,149 @@
  */
 
 /**
- * 현장 역할 그룹
- * - lead(총괄) ← 옛 director·switcher
- * - audio(음향) ← 유지
- * - video(영상) ← 옛 camera
- * - lighting(조명) · floor(진행) ← 신규
- * - guest(게스트) ← 감독 그룹 외. 기본은 자막만, 총괄이 음성+자막 허용 가능
+ * 역할 트리 (정원)
+ * 총괄 1 → 중간 3 → 팀장 각 10 → 대원 각 5
+ * + 상황실(ops): 전 가지 자막 미러(음성 기본 없음)
+ * + 게스트: 기본 자막만
+ *
+ * 레거시 wire: audio/video/lighting→mid, floor→team, camera→crew,
+ * director/switcher→lead, observer→guest
  */
-export type IntercomRole = "lead" | "audio" | "video" | "lighting" | "floor" | "guest";
+export type IntercomRole = "lead" | "mid" | "team" | "crew" | "ops" | "guest";
 
-/** 감독(크루) 역할 — 서로 음성 기본 */
-export const CREW_ROLES: readonly IntercomRole[] = [
+/** 트리 정원 (개별계약·enterprise 기본값) */
+export const TREE_CAPACITY_ENTERPRISE = {
+  lead: 1,
+  mid: 3,
+  teamPerMid: 10,
+  crewPerTeam: 5,
+} as const;
+
+/** 일반(소규모) — 트리 슬롯 사실상 잠금(중간 0) */
+export const TREE_CAPACITY_GENERAL = {
+  lead: 1,
+  mid: 0,
+  teamPerMid: 0,
+  crewPerTeam: 0,
+} as const;
+
+/** @deprecated TREE_CAPACITY_ENTERPRISE 별칭 */
+export const TREE_CAPACITY = TREE_CAPACITY_ENTERPRISE;
+
+/**
+ * 계약 티어
+ * - general: 소규모 기본. 가지 트리·상황실 잠금 (다른 프로젝트 콘솔/과금 연계 전제)
+ * - enterprise: 개별계약. 총괄1→중간3→각10→각5 + 상황실 자막 미러
+ */
+export type ContractTier = "general" | "enterprise";
+
+export interface TreeCapacity {
+  lead: number;
+  mid: number;
+  teamPerMid: number;
+  crewPerTeam: number;
+}
+
+/** 런타임 기능 스위치 — 서버 env → GET /api/features, 클라 동기 */
+export interface IntercomFeatureFlags {
+  tier: ContractTier;
+  /** 가지별 음성·트리 정원·branchPath */
+  roleTree: boolean;
+  /** 상황실(ops) 입장 + 전 대화 자막 미러 */
+  situationRoom: boolean;
+  capacity: TreeCapacity;
+}
+
+export const FEATURE_FLAGS_GENERAL: IntercomFeatureFlags = {
+  tier: "general",
+  roleTree: false,
+  situationRoom: false,
+  capacity: { ...TREE_CAPACITY_GENERAL },
+};
+
+export const FEATURE_FLAGS_ENTERPRISE: IntercomFeatureFlags = {
+  tier: "enterprise",
+  roleTree: true,
+  situationRoom: true,
+  capacity: { ...TREE_CAPACITY_ENTERPRISE },
+};
+
+export function featureFlagsForTier(tier: ContractTier): IntercomFeatureFlags {
+  return tier === "enterprise" ? FEATURE_FLAGS_ENTERPRISE : FEATURE_FLAGS_GENERAL;
+}
+
+/** env 문자열 → 티어 (기본 general) */
+export function parseContractTier(raw: string | undefined | null): ContractTier {
+  const v = (raw || "").trim().toLowerCase();
+  if (v === "enterprise" || v === "contract" || v === "pro") return "enterprise";
+  return "general";
+}
+
+/**
+ * 이 역할이 현재 플래그에서 입장 가능한지
+ * - general: lead · crew · guest (소규모)
+ * - enterprise(+roleTree): mid · team 추가
+ * - situationRoom: ops(상황실) 추가
+ */
+export function isRoleAllowed(
+  role: IntercomRole,
+  flags: Pick<IntercomFeatureFlags, "roleTree" | "situationRoom">,
+): boolean {
+  if (role === "ops") return flags.situationRoom;
+  if (role === "mid" || role === "team") return flags.roleTree;
+  return true; // lead, crew, guest
+}
+
+/** 입장 UI에 보여줄 역할 (플래그 반영) */
+export function joinableRoles(
+  flags: Pick<IntercomFeatureFlags, "roleTree" | "situationRoom">,
+): IntercomRole[] {
+  const order: IntercomRole[] = ["lead", "mid", "team", "crew", "ops", "guest"];
+  return order.filter((r) => isRoleAllowed(r, flags));
+}
+
+/**
+ * 일반 티어에서 레거시·트리 역할을 소규모 역할로 접기.
+ * audio/video/lighting→mid 별칭이 general 에서도 입장되게 crew 로 내린다.
+ */
+export function coerceRoleForFeatures(
+  role: IntercomRole,
+  flags: Pick<IntercomFeatureFlags, "roleTree" | "situationRoom">,
+): IntercomRole | null {
+  if (isRoleAllowed(role, flags)) return role;
+  if (!flags.roleTree && (role === "mid" || role === "team")) return "crew";
+  return null;
+}
+
+/** 가지 음성·기본 마이크가 있는 역할 (상황실·게스트 제외) */
+export const TREE_VOICE_ROLES: readonly IntercomRole[] = [
   "lead",
-  "audio",
-  "video",
-  "lighting",
-  "floor",
+  "mid",
+  "team",
+  "crew",
 ];
 
+/** @deprecated TREE_VOICE_ROLES 와 동일 의미로 유지 */
+export const CREW_ROLES = TREE_VOICE_ROLES;
+
+export function isTreeVoiceRole(role: IntercomRole): boolean {
+  return (
+    role === "lead" || role === "mid" || role === "team" || role === "crew"
+  );
+}
+
+/** 기본 음성 권한 있는 역할 (옛 isCrewRole) */
 export function isCrewRole(role: IntercomRole): boolean {
-  return role !== "guest";
+  return isTreeVoiceRole(role);
+}
+
+export function isOpsRole(role: IntercomRole): boolean {
+  return role === "ops";
+}
+
+/** 가지 경로가 필요한 역할 */
+export function needsBranchPath(role: IntercomRole): boolean {
+  return role === "mid" || role === "team" || role === "crew";
 }
 
 /**
@@ -115,15 +238,15 @@ export const MACRO_LABELS: Record<MacroId, string> = {
 export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
   /** 총괄: 큐·온에어·홀드·컷·올콜 */
   lead: ["standby", "on_air", "go", "hold", "cut", "all_call"],
-  /** 음향: 마이크·레벨·홀드·조용히 */
-  audio: ["mic_check", "level_check", "hold", "quiet"],
-  /** 영상: 롤링·컷·앵글·갑니다 */
-  video: ["rolling", "cut", "angle_fix", "coming"],
-  /** 조명: 업·다운·암전·고 */
-  lighting: ["lights_up", "lights_down", "blackout", "go"],
-  /** 진행: 안내·착석·큐·고 */
-  floor: ["announce", "seats", "cue_wait", "go"],
-  /** 게스트: 상용구 없음(자막만/허용 시 음성 큐) */
+  /** 중간: 대기·고·홀드·조용히 */
+  mid: ["standby", "go", "hold", "quiet"],
+  /** 팀장: 롤링·컷·고·홀드 */
+  team: ["rolling", "cut", "go", "hold"],
+  /** 대원: 준비·갑니다·홀드·고 */
+  crew: ["ready", "coming", "hold", "go"],
+  /** 상황실: 모니터 전용(상용구 없음) */
+  ops: [],
+  /** 게스트: 상용구 없음 */
   guest: [],
 };
 
@@ -137,42 +260,58 @@ export function macrosForRole(role: IntercomRole): MacroId[] {
 
 export const ROLE_LABELS: Record<IntercomRole, string> = {
   lead: "총괄",
-  audio: "음향",
-  video: "영상",
-  lighting: "조명",
-  floor: "진행",
+  mid: "중간",
+  team: "팀장",
+  crew: "대원",
+  ops: "상황실",
   guest: "게스트",
 };
 
 export const CHANNEL_LABELS: Record<ChannelId, string> = {
   ALL: "전체",
-  VIDEO: "영상",
-  AUDIO: "음향",
-  LIGHT: "조명",
-  FLOOR: "진행",
+  VIDEO: "가지2",
+  AUDIO: "가지1",
+  LIGHT: "가지3",
+  FLOOR: "예비",
 };
 
-/** 역할 → 기본 채널 */
+/** 역할 → 기본 채널 (가지는 branchPath로 구분, 채널은 보조) */
 export const DEFAULT_CHANNEL_BY_ROLE: Record<IntercomRole, ChannelId> = {
   lead: "ALL",
-  audio: "AUDIO",
-  video: "VIDEO",
-  lighting: "LIGHT",
-  floor: "FLOOR",
+  mid: "ALL",
+  team: "ALL",
+  crew: "ALL",
+  ops: "ALL",
   guest: "ALL",
 };
 
-/** 옛 wire → 새 역할 (충돌 없이 정리) */
+/** mid 슬롯(1~3) → 표시용 채널 색 */
+export const CHANNEL_BY_MID_SLOT: Record<1 | 2 | 3, ChannelId> = {
+  1: "AUDIO",
+  2: "VIDEO",
+  3: "LIGHT",
+};
+
+/** wire → 새 역할 */
 const ROLE_ALIASES: Record<string, IntercomRole> = {
   lead: "lead",
-  audio: "audio",
-  video: "video",
-  lighting: "lighting",
-  floor: "floor",
+  mid: "mid",
+  team: "team",
+  crew: "crew",
+  ops: "ops",
   guest: "guest",
   director: "lead",
   switcher: "lead",
-  camera: "video",
+  commander: "lead",
+  supervisor: "mid",
+  member: "crew",
+  situation: "ops",
+  /** 옛 부서 역할 → 트리 */
+  audio: "mid",
+  video: "mid",
+  lighting: "mid",
+  floor: "team",
+  camera: "crew",
   observer: "guest",
 };
 
@@ -210,56 +349,55 @@ export function canControlTally(role: IntercomRole): boolean {
   return role === "lead";
 }
 
-/** 탈리 대상 — 영상 그룹 (옛 카메라) */
+/** 탈리 대상 — 대원(옛 카메라/영상) */
 export function isTallyTargetRole(role: IntercomRole): boolean {
-  return role === "video";
+  return role === "crew";
 }
 
 /** 역할 표시 순서 */
 export const ROLE_ORDER: readonly IntercomRole[] = [
   "lead",
-  "audio",
-  "video",
-  "lighting",
-  "floor",
+  "mid",
+  "team",
+  "crew",
+  "ops",
   "guest",
 ];
 
 /** 그룹별 색 (자막·모니터 배지) */
 export const ROLE_COLORS: Record<IntercomRole, string> = {
   lead: "#E23B3B",
-  audio: "#F59E0B",
-  video: "#22C55E",
-  lighting: "#A78BFA",
-  floor: "#3D8BFF",
+  mid: "#F59E0B",
+  team: "#22C55E",
+  crew: "#3D8BFF",
+  ops: "#A78BFA",
   guest: "#94A3B8",
 };
 
 /**
  * 총괄 송신 대상
  * - all: 전체
- * - lead: 총괄만 (옛「감독들만」)
- * - 그 외: 특정 그룹
+ * - lead/mid/team/crew/ops/guest: 해당 역할만
  */
 export type TransmitTarget = "all" | IntercomRole;
 
 export const TRANSMIT_TARGET_LABELS: Record<TransmitTarget, string> = {
   all: "전체",
   lead: "총괄만",
-  audio: "음향",
-  video: "영상",
-  lighting: "조명",
-  floor: "진행",
+  mid: "중간",
+  team: "팀장",
+  crew: "대원",
+  ops: "상황실",
   guest: "게스트",
 };
 
 export const TRANSMIT_TARGET_ORDER: readonly TransmitTarget[] = [
   "all",
   "lead",
-  "audio",
-  "video",
-  "lighting",
-  "floor",
+  "mid",
+  "team",
+  "crew",
+  "ops",
   "guest",
 ];
 
@@ -288,15 +426,66 @@ export function canEnqueueVoice(
   return (peer.voiceAccess ?? "caption") === "voice";
 }
 
-/** 수신자가 발신자 음성을 들을 수 있는지(채널·송신대상 이전 단계) */
+/** 수신자가 발신자 음성을 들을 수 있는지(채널·송신대상·가지 이전 단계) */
 export function canReceiveVoice(
   sender: Pick<RoomParticipant, "role" | "voiceAccess">,
   receiver: Pick<RoomParticipant, "role" | "voiceAccess">,
 ): boolean {
-  const senderOk = isCrewRole(sender.role) || (sender.voiceAccess ?? "caption") === "voice";
+  // 상황실은 기본 자막만 (개별계약에서도 음성은 별도 voiceAccess)
+  if (isOpsRole(receiver.role) && (receiver.voiceAccess ?? "caption") !== "voice") {
+    return false;
+  }
+  if (isOpsRole(sender.role) && (sender.voiceAccess ?? "caption") !== "voice") {
+    return false;
+  }
+  const senderOk =
+    isCrewRole(sender.role) || (sender.voiceAccess ?? "caption") === "voice";
   if (!senderOk) return false;
   if (isCrewRole(receiver.role)) return true;
   return (receiver.voiceAccess ?? "caption") === "voice";
+}
+
+/** branchPath 정규화: "1", "1.07", "1.07.03" */
+export function normalizeBranchPath(raw: string | undefined | null): string {
+  if (!raw) return "";
+  const parts = raw
+    .trim()
+    .split(".")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => String(Number.parseInt(p, 10)))
+    .filter((p) => p !== "NaN" && Number(p) > 0);
+  return parts.join(".");
+}
+
+export function branchMidSlot(path: string): number | null {
+  const n = Number(path.split(".")[0]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * 가지별 음성: 같은 조상·자손이면 공유.
+ * 총괄은 전 가지. 상황실·게스트는 이 함수 밖에서 처리.
+ */
+export function sharesBranchPath(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+}
+
+/**
+ * 가지 음성 매칭 (roleTree 플래그 on 일 때).
+ * lead↔전원, mid/team/crew는 경로 공유, ops는 false.
+ */
+export function matchesBranchVoice(
+  sender: Pick<RoomParticipant, "role" | "branchPath">,
+  receiver: Pick<RoomParticipant, "role" | "branchPath">,
+  roleTreeEnabled: boolean,
+): boolean {
+  if (!roleTreeEnabled) return true;
+  if (sender.role === "lead" || receiver.role === "lead") return true;
+  if (sender.role === "ops" || receiver.role === "ops") return false;
+  if (sender.role === "guest" || receiver.role === "guest") return true;
+  return sharesBranchPath(sender.branchPath || "", receiver.branchPath || "");
 }
 
 export function normalizeTransmitTarget(
@@ -365,10 +554,17 @@ export interface RoomParticipant {
    */
   transmitTarget: TransmitTarget;
   /**
-   * 음성 권한. 감독(크루)는 항상 voice.
-   * 게스트 기본 caption(자막만). 총괄이 voice로 올리면 음성+자막.
+   * 음성 권한. 트리 음성 역할은 항상 voice.
+   * 게스트·상황실 기본 caption. 총괄이 voice로 올리면 음성+자막.
    */
   voiceAccess: VoiceAccess;
+  /**
+   * 가지 경로. lead/ops/guest는 "".
+   * mid="1"…"3", team="1.07", crew="1.07.03" (enterprise roleTree)
+   */
+  branchPath: string;
+  /** 직속 상위 peerId (없으면 null) */
+  parentPeerId: string | null;
 }
 
 export interface RoomState {
@@ -440,6 +636,13 @@ export interface RoomJoinPayload {
   channel: ChannelId;
   /** 클라이언트가 유지하는 안정 peerId (재연결용). 없으면 서버가 발급 */
   peerId?: string;
+  /**
+   * 가지 경로 힌트 (enterprise). 비우면 서버가 빈 슬롯 배정.
+   * mid: "1", team: "1.07", crew: "1.07.03"
+   */
+  branchPath?: string;
+  /** 직속 상위 peerId (team→mid, crew→team) */
+  parentPeerId?: string;
 }
 
 export interface ChannelSetPayload {
@@ -547,6 +750,66 @@ export interface CaptionBroadcast {
   text: string;
   interim: boolean;
   at: string;
+  /** 상황실 필터용 가지 경로 */
+  branchPath?: string;
+}
+
+/** GET /api/features — 계약 티어·기능 플래그 */
+export interface FeaturesResponse extends IntercomFeatureFlags {
+  ok: true;
+  /**
+   * 외부 상황실(GPS Tracker 등) 미러 연동 자리.
+   * 지금은 계약·인터페이스만 — 실전송은 개별계약 후 활성화.
+   */
+  externalMirror: ExternalCaptionMirrorInfo;
+}
+
+/**
+ * 외부 프로젝트 상황실로 자막을 넘길 때 쓰는 공통 페이로드.
+ * GPS Tracker·구매자 콘솔 등이 동일 스키마를 구독한다.
+ * 이름 말머리: [인터컴]_ 자동화·자료와 맞춤.
+ */
+export interface ExternalCaptionMirrorEvent {
+  /** 스키마 버전 — 깨지지 않게 올릴 때만 증가 */
+  schemaVersion: 1;
+  source: "intercom";
+  /** 예: [인터컴]_caption_mirror */
+  event: "caption_mirror";
+  roomId: string;
+  at: string;
+  caption: {
+    fromPeerId: string;
+    nickname: string;
+    role: IntercomRole;
+    branchPath: string;
+    text: string;
+    interim: boolean;
+  };
+}
+
+/** 미러 전송 방식 (계약 시 선택) */
+export type ExternalCaptionMirrorMode = "off" | "webhook" | "socket" | "both";
+
+/** GET /api/features 에 실리는 미러 상태(비밀 URL 값은 넣지 않음) */
+export interface ExternalCaptionMirrorInfo {
+  /** 코드 경로·계약 자리 존재 */
+  available: true;
+  mode: ExternalCaptionMirrorMode;
+  /** webhook URL 이 env 에 설정돼 있으면 true (값은 노출 안 함) */
+  webhookConfigured: boolean;
+  /** 외부 소켓 미러 네임스페이스 자리 */
+  socketNamespace: "/mirror";
+  /** 외부 구독 이벤트 이름 */
+  socketEvent: "intercom:caption_mirror";
+  schemaVersion: 1;
+}
+
+/**
+ * 서버 내부 어댑터가 구현할 계약(인터페이스만).
+ * 실제 HTTP POST / 외부 소켓 emit 은 enterprise·env 설정 후 붙인다.
+ */
+export interface CaptionMirrorPublisher {
+  publish(event: ExternalCaptionMirrorEvent): void | Promise<void>;
 }
 
 export interface MacroBroadcast {

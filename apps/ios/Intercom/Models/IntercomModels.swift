@@ -5,10 +5,10 @@ import Foundation
 
 enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     case lead
-    case audio
-    case video
-    case lighting
-    case floor
+    case mid
+    case team
+    case crew
+    case ops
     case guest
 
     var id: String { rawValue }
@@ -16,10 +16,10 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .lead: return "총괄"
-        case .audio: return "음향"
-        case .video: return "영상"
-        case .lighting: return "조명"
-        case .floor: return "진행"
+        case .mid: return "중간"
+        case .team: return "팀장"
+        case .crew: return "대원"
+        case .ops: return "상황실"
         case .guest: return "게스트"
         }
     }
@@ -27,29 +27,28 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     var badgeColorHex: String {
         switch self {
         case .lead: return "E23B3B"
-        case .audio: return "F59E0B"
-        case .video: return "22C55E"
-        case .lighting: return "A78BFA"
-        case .floor: return "3D8BFF"
+        case .mid: return "F59E0B"
+        case .team: return "22C55E"
+        case .crew: return "3D8BFF"
+        case .ops: return "A78BFA"
         case .guest: return "94A3B8"
         }
     }
 
     var defaultChannel: ChannelId {
         switch self {
-        case .lead: return .ALL
-        case .audio: return .AUDIO
-        case .video: return .VIDEO
-        case .lighting: return .LIGHT
-        case .floor: return .FLOOR
-        case .guest: return .ALL
+        case .lead, .mid, .team, .crew, .ops, .guest: return .ALL
         }
     }
 
-    var isCrew: Bool { self != .guest }
+    /// 트리 음성 역할 (상황실·게스트 제외)
+    var isCrew: Bool {
+        self == .lead || self == .mid || self == .team || self == .crew
+    }
+    var isOps: Bool { self == .ops }
     var canControlAllCall: Bool { self == .lead }
     var canControlTally: Bool { self == .lead }
-    var isTallyTarget: Bool { self == .video }
+    var isTallyTarget: Bool { self == .crew }
     var canSetVoiceAccess: Bool { self == .lead }
 
     /// types `MACRO_BY_ROLE` 와 동일 — 역할별 핵심만
@@ -57,29 +56,27 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .lead:
             return [.standby, .on_air, .go, .hold, .cut, .all_call]
-        case .audio:
-            return [.mic_check, .level_check, .hold, .quiet]
-        case .video:
-            return [.rolling, .cut, .angle_fix, .coming]
-        case .lighting:
-            return [.lights_up, .lights_down, .blackout, .go]
-        case .floor:
-            return [.announce, .seats, .cue_wait, .go]
-        case .guest:
+        case .mid:
+            return [.standby, .go, .hold, .quiet]
+        case .team:
+            return [.rolling, .cut, .go, .hold]
+        case .crew:
+            return [.ready, .coming, .hold, .go]
+        case .ops, .guest:
             return []
         }
     }
 
-    /// 옛 wire 호환
+    /// 옛 wire 호환 (부서→트리)
     static func fromWire(_ raw: String) -> IntercomRole {
         switch raw {
-        case "lead", "director", "switcher": return .lead
-        case "audio": return .audio
-        case "video", "camera": return .video
-        case "lighting": return .lighting
-        case "floor": return .floor
+        case "lead", "director", "switcher", "commander": return .lead
+        case "mid", "supervisor", "audio", "video", "lighting": return .mid
+        case "team", "floor": return .team
+        case "crew", "camera", "member": return .crew
+        case "ops", "situation": return .ops
         case "guest", "observer": return .guest
-        default: return .video
+        default: return .crew
         }
     }
 }
@@ -312,10 +309,13 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
     var tally: TallyState
     var joinedAt: String
     var isHost: Bool
-    /// 총괄 송신 대상: all | lead | audio | video | lighting | floor
+    /// 총괄 송신 대상: all | lead | mid | team | crew | ops | guest
     var transmitTarget: String
-    /// 게스트 음성 권한. 감독은 항상 voice
+    /// 게스트·상황실 음성 권한. 트리 음성 역할은 항상 voice
     var voiceAccess: VoiceAccess
+    /// 가지 경로 (enterprise). mid="1", team="1.07", crew="1.07.03"
+    var branchPath: String
+    var parentPeerId: String?
 
     init(
         peerId: String,
@@ -328,7 +328,9 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         joinedAt: String,
         isHost: Bool,
         transmitTarget: String = "all",
-        voiceAccess: VoiceAccess = .voice
+        voiceAccess: VoiceAccess = .voice,
+        branchPath: String = "",
+        parentPeerId: String? = nil
     ) {
         self.peerId = peerId
         self.socketId = socketId
@@ -341,10 +343,12 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         self.isHost = isHost
         self.transmitTarget = transmitTarget
         self.voiceAccess = role.isCrew ? .voice : voiceAccess
+        self.branchPath = branchPath
+        self.parentPeerId = parentPeerId
     }
 
     enum CodingKeys: String, CodingKey {
-        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget, voiceAccess
+        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget, voiceAccess, branchPath, parentPeerId
     }
 
     init(from decoder: Decoder) throws {
@@ -367,6 +371,8 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         } else {
             voiceAccess = .caption
         }
+        branchPath = try c.decodeIfPresent(String.self, forKey: .branchPath) ?? ""
+        parentPeerId = try c.decodeIfPresent(String.self, forKey: .parentPeerId)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -382,6 +388,8 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         try c.encode(isHost, forKey: .isHost)
         try c.encode(transmitTarget, forKey: .transmitTarget)
         try c.encode(voiceAccess.rawValue, forKey: .voiceAccess)
+        try c.encode(branchPath, forKey: .branchPath)
+        try c.encodeIfPresent(parentPeerId, forKey: .parentPeerId)
     }
 
     var id: String { peerId }

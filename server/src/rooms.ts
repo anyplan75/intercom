@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
 import {
+  CHANNEL_BY_MID_SLOT,
   canControlAllCall,
   canControlTally,
   canReceiveVoice,
   canSetTransmitTarget,
   canSetVoiceAccess,
   isCrewRole,
+  isOpsRole,
+  isRoleAllowed,
+  matchesBranchVoice,
   matchesTransmitTarget,
+  normalizeBranchPath,
   type ChannelId,
   type IntercomRole,
   type RoomParticipant,
@@ -15,6 +20,7 @@ import {
   type TransmitTarget,
   type VoiceAccess,
 } from "@intercom/types";
+import { config } from "./config";
 import { voiceQueue } from "./voiceQueue";
 
 interface RoomRecord {
@@ -28,7 +34,6 @@ interface RoomRecord {
 function pickHost(peers: Map<string, RoomParticipant>): string | null {
   const list = [...peers.values()];
   if (list.length === 0) return null;
-  // 총괄(lead) 우선 — 옛 director
   const lead = list.find((p) => p.role === "lead");
   if (lead) return lead.peerId;
   return [...list].sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0]!.peerId;
@@ -52,6 +57,232 @@ function toState(room: RoomRecord): RoomState {
     ),
   };
 }
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+function countRole(room: RoomRecord, role: IntercomRole, exceptPeerId?: string): number {
+  let n = 0;
+  for (const p of room.peers.values()) {
+    if (exceptPeerId && p.peerId === exceptPeerId) continue;
+    if (p.role === role) n += 1;
+  }
+  return n;
+}
+
+function occupiedPaths(
+  room: RoomRecord,
+  role: IntercomRole,
+  prefix: string,
+  exceptPeerId?: string,
+): Set<string> {
+  const set = new Set<string>();
+  for (const p of room.peers.values()) {
+    if (exceptPeerId && p.peerId === exceptPeerId) continue;
+    if (p.role !== role) continue;
+    if (!prefix || p.branchPath === prefix || p.branchPath.startsWith(`${prefix}.`)) {
+      set.add(p.branchPath);
+    }
+  }
+  return set;
+}
+
+type BranchAssign =
+  | { ok: true; branchPath: string; parentPeerId: string | null; channel: ChannelId }
+  | { ok: false; code: string; message: string };
+
+/**
+ * enterprise roleTree 일 때 가지·정원 배정.
+ * general(플래그 off)이면 경로 없이 통과.
+ */
+function assignBranch(
+  room: RoomRecord,
+  role: IntercomRole,
+  channel: ChannelId,
+  preferredPath: string,
+  preferredParentId: string | undefined,
+  exceptPeerId?: string,
+): BranchAssign {
+  const flags = config.features;
+
+  if (!isRoleAllowed(role, flags)) {
+    if (role === "ops") {
+      return {
+        ok: false,
+        code: "feature_locked",
+        message: "상황실은 개별계약(enterprise)에서만 사용할 수 있습니다",
+      };
+    }
+    return {
+      ok: false,
+      code: "feature_locked",
+      message: "역할 트리는 개별계약(enterprise)에서만 사용할 수 있습니다",
+    };
+  }
+
+  if (!flags.roleTree || !needsTreePath(role)) {
+    return { ok: true, branchPath: "", parentPeerId: null, channel };
+  }
+
+  const cap = flags.capacity;
+
+  if (role === "lead") {
+    if (countRole(room, "lead", exceptPeerId) >= cap.lead) {
+      return { ok: false, code: "capacity", message: "총괄은 방당 1명입니다" };
+    }
+    return { ok: true, branchPath: "", parentPeerId: null, channel: "ALL" };
+  }
+
+  if (role === "mid") {
+    if (countRole(room, "mid", exceptPeerId) >= cap.mid) {
+      return { ok: false, code: "capacity", message: `중간은 최대 ${cap.mid}명입니다` };
+    }
+    const used = occupiedPaths(room, "mid", "", exceptPeerId);
+    let slot = Number(preferredPath.split(".")[0] || 0);
+    if (!(slot >= 1 && slot <= cap.mid) || used.has(String(slot))) {
+      slot = 0;
+      for (let i = 1; i <= cap.mid; i += 1) {
+        if (!used.has(String(i))) {
+          slot = i;
+          break;
+        }
+      }
+    }
+    if (!slot) {
+      return { ok: false, code: "capacity", message: "중간 슬롯이 가득 찼습니다" };
+    }
+    const midChannel =
+      CHANNEL_BY_MID_SLOT[slot as 1 | 2 | 3] || channel || "ALL";
+    return {
+      ok: true,
+      branchPath: String(slot),
+      parentPeerId: null,
+      channel: midChannel,
+    };
+  }
+
+  if (role === "team") {
+    const parent =
+      (preferredParentId && room.peers.get(preferredParentId)) ||
+      findMidForPath(room, preferredPath);
+    if (!parent || parent.role !== "mid") {
+      return {
+        ok: false,
+        code: "bad_parent",
+        message: "팀장은 중간(부모)을 지정해야 합니다",
+      };
+    }
+    const midPath = parent.branchPath;
+    const taken = new Set<number>();
+    for (const p of room.peers.values()) {
+      if (exceptPeerId && p.peerId === exceptPeerId) continue;
+      if (p.role !== "team") continue;
+      if (!p.branchPath.startsWith(`${midPath}.`)) continue;
+      const n = Number(p.branchPath.split(".")[1]);
+      if (n > 0) taken.add(n);
+    }
+    if (taken.size >= cap.teamPerMid) {
+      return {
+        ok: false,
+        code: "capacity",
+        message: `이 중간 아래 팀장은 최대 ${cap.teamPerMid}명입니다`,
+      };
+    }
+    let teamSlot = Number(preferredPath.split(".")[1] || 0);
+    if (!(teamSlot >= 1 && teamSlot <= cap.teamPerMid) || taken.has(teamSlot)) {
+      teamSlot = 0;
+      for (let i = 1; i <= cap.teamPerMid; i += 1) {
+        if (!taken.has(i)) {
+          teamSlot = i;
+          break;
+        }
+      }
+    }
+    if (!teamSlot) {
+      return { ok: false, code: "capacity", message: "팀장 슬롯이 가득 찼습니다" };
+    }
+    return {
+      ok: true,
+      branchPath: `${midPath}.${pad2(teamSlot)}`,
+      parentPeerId: parent.peerId,
+      channel: parent.channel,
+    };
+  }
+
+  if (role === "crew") {
+    const parent =
+      (preferredParentId && room.peers.get(preferredParentId)) ||
+      findTeamForPath(room, preferredPath);
+    if (!parent || parent.role !== "team") {
+      return {
+        ok: false,
+        code: "bad_parent",
+        message: "대원은 팀장(부모)을 지정해야 합니다",
+      };
+    }
+    const teamPath = parent.branchPath;
+    const taken = new Set<number>();
+    for (const p of room.peers.values()) {
+      if (exceptPeerId && p.peerId === exceptPeerId) continue;
+      if (p.role !== "crew") continue;
+      if (!p.branchPath.startsWith(`${teamPath}.`)) continue;
+      const n = Number(p.branchPath.split(".")[2]);
+      if (n > 0) taken.add(n);
+    }
+    if (taken.size >= cap.crewPerTeam) {
+      return {
+        ok: false,
+        code: "capacity",
+        message: `이 팀장 아래 대원은 최대 ${cap.crewPerTeam}명입니다`,
+      };
+    }
+    let crewSlot = Number(preferredPath.split(".")[2] || 0);
+    if (!(crewSlot >= 1 && crewSlot <= cap.crewPerTeam) || taken.has(crewSlot)) {
+      crewSlot = 0;
+      for (let i = 1; i <= cap.crewPerTeam; i += 1) {
+        if (!taken.has(i)) {
+          crewSlot = i;
+          break;
+        }
+      }
+    }
+    if (!crewSlot) {
+      return { ok: false, code: "capacity", message: "대원 슬롯이 가득 찼습니다" };
+    }
+    return {
+      ok: true,
+      branchPath: `${teamPath}.${pad2(crewSlot)}`,
+      parentPeerId: parent.peerId,
+      channel: parent.channel,
+    };
+  }
+
+  return { ok: true, branchPath: "", parentPeerId: null, channel };
+}
+
+function needsTreePath(role: IntercomRole): boolean {
+  return role === "mid" || role === "team" || role === "crew";
+}
+
+function findMidForPath(room: RoomRecord, path: string): RoomParticipant | undefined {
+  const mid = normalizeBranchPath(path).split(".")[0];
+  if (!mid) return undefined;
+  return [...room.peers.values()].find((p) => p.role === "mid" && p.branchPath === mid);
+}
+
+function findTeamForPath(room: RoomRecord, path: string): RoomParticipant | undefined {
+  const parts = normalizeBranchPath(path).split(".");
+  if (parts.length < 2) return undefined;
+  const teamPath = `${parts[0]}.${parts[1]}`;
+  return [...room.peers.values()].find(
+    (p) => p.role === "team" && p.branchPath === teamPath,
+  );
+}
+
+export type JoinResult =
+  | { peer: RoomParticipant; room: RoomState; replacedSocketId?: string }
+  | { error: string; message: string };
 
 class RoomStore {
   private rooms = new Map<string, RoomRecord>();
@@ -102,7 +333,9 @@ class RoomStore {
     role: IntercomRole,
     channel: ChannelId,
     preferredPeerId?: string,
-  ): { peer: RoomParticipant; room: RoomState; replacedSocketId?: string } {
+    preferredBranchPath?: string,
+    preferredParentPeerId?: string,
+  ): JoinResult {
     const existing = this.getBySocket(socketId);
     if (existing) {
       this.leave(socketId);
@@ -118,13 +351,30 @@ class RoomStore {
       this.socketToPeer.delete(prev.socketId);
     }
 
+    // lead 정원 (general·enterprise 공통)
+    if (role === "lead" && countRole(room, "lead", peerId) >= config.features.capacity.lead) {
+      return { error: "capacity", message: "총괄은 방당 1명입니다" };
+    }
+
+    const assigned = assignBranch(
+      room,
+      role,
+      channel,
+      normalizeBranchPath(preferredBranchPath || prev?.branchPath || ""),
+      preferredParentPeerId || prev?.parentPeerId || undefined,
+      peerId,
+    );
+    if (!assigned.ok) {
+      return { error: assigned.code, message: assigned.message };
+    }
+
     const defaultAccess: VoiceAccess = isCrewRole(role) ? "voice" : "caption";
     const peer: RoomParticipant = {
       peerId,
       socketId,
       nickname: nickname.trim(),
       role,
-      channel,
+      channel: assigned.channel,
       muted: false,
       tally: prev?.tally || "none",
       joinedAt: prev?.joinedAt || new Date().toISOString(),
@@ -135,6 +385,8 @@ class RoomStore {
         : prev?.role === role
           ? prev.voiceAccess || defaultAccess
           : defaultAccess,
+      branchPath: assigned.branchPath,
+      parentPeerId: assigned.parentPeerId,
     };
 
     room.peers.set(peerId, peer);
@@ -208,7 +460,6 @@ class RoomStore {
     const target = ctx.room.peers.get(targetPeerId);
     if (!target) return { error: "missing_peer" };
     if (isCrewRole(target.role)) {
-      // 감독 그룹은 항상 음성
       target.voiceAccess = "voice";
       return { actor: ctx.peer, target };
     }
@@ -216,34 +467,74 @@ class RoomStore {
     return { actor: ctx.peer, target };
   }
 
-  /** 총괄 송신 대상에 맞는 다른 피어 소켓 ID 목록 (자막·상용구) */
+  /**
+   * 자막·상용구 도달.
+   * - 총괄 송신 대상 + 가지(roleTree)
+   * - 상황실(ops): situationRoom 플래그 on 이면 전 대화 미러(필터 무시)
+   */
   reachableSocketIds(socketId: string): string[] {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return [];
+    const flags = config.features;
     const out: string[] = [];
+    const seen = new Set<string>();
     for (const peer of ctx.room.peers.values()) {
       if (peer.peerId === ctx.peer.peerId) continue;
-      if (!matchesTransmitTarget(ctx.peer, peer.role, ctx.room.allCallActive)) continue;
+      let allow = false;
+      if (
+        flags.situationRoom &&
+        isOpsRole(peer.role) &&
+        matchesTransmitTarget(ctx.peer, peer.role, true)
+      ) {
+        // 상황실: 전 자막 미러 (송신 대상이 ops만이면 총괄이 ops 제외 시 막힘 → allCall 취급으로 통과)
+        allow = true;
+      } else if (!matchesTransmitTarget(ctx.peer, peer.role, ctx.room.allCallActive)) {
+        allow = false;
+      } else if (
+        !matchesBranchVoice(ctx.peer, peer, flags.roleTree) &&
+        !isOpsRole(peer.role)
+      ) {
+        allow = false;
+      } else {
+        allow = true;
+      }
+      // 상황실은 transmitTarget 과 무관하게 미러 (enterprise)
+      if (flags.situationRoom && isOpsRole(peer.role)) allow = true;
+
+      if (!allow) continue;
+      if (seen.has(peer.socketId)) continue;
+      seen.add(peer.socketId);
       out.push(peer.socketId);
     }
     return out;
   }
 
+  /** 상황실 전용 소켓 — 외부 미러와 동일 소스 */
+  opsSocketIds(roomId: string): string[] {
+    if (!config.features.situationRoom) return [];
+    const room = this.rooms.get(roomId);
+    if (!room) return [];
+    return [...room.peers.values()]
+      .filter((p) => isOpsRole(p.role))
+      .map((p) => p.socketId);
+  }
+
   /**
    * 음성 클립/라이브 청취 대상.
-   * 감독끼리 기본 + 게스트는 voiceAccess=voice 일 때만.
-   * 채널·총괄 송신 대상도 적용.
+   * 가지별 음성(roleTree) + 채널 + 송신 대상.
    */
   voiceReachableSocketIds(fromPeerId: string, roomId: string): string[] {
     const room = this.rooms.get(roomId);
     if (!room) return [];
     const sender = room.peers.get(fromPeerId);
     if (!sender) return [];
+    const flags = config.features;
     const out: string[] = [];
     for (const peer of room.peers.values()) {
       if (peer.peerId === sender.peerId) continue;
       if (!canReceiveVoice(sender, peer)) continue;
       if (!matchesTransmitTarget(sender, peer.role, room.allCallActive)) continue;
+      if (!matchesBranchVoice(sender, peer, flags.roleTree)) continue;
       if (!room.allCallActive) {
         if (
           sender.channel !== "ALL" &&

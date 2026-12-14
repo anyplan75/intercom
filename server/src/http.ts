@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import cors from "cors";
-import type { HealthResponse } from "@intercom/types";
+import type { FeaturesResponse, HealthResponse } from "@intercom/types";
+import { getExternalMirrorInfo } from "./captionMirror";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { buildIceConfig } from "./ice";
@@ -52,6 +53,16 @@ export function createHttpApp() {
         ? req.query.userId.trim().slice(0, 64)
         : "intercom";
     res.json(buildIceConfig(userId));
+  });
+
+  /** 계약 티어·기능 플래그·외부 미러 자리 (비밀 URL 값은 넣지 않음) */
+  app.get("/api/features", (_req, res) => {
+    const body: FeaturesResponse = {
+      ok: true,
+      ...config.features,
+      externalMirror: getExternalMirrorInfo(),
+    };
+    res.json(body);
   });
 
   /** 방 종료 자막 로그 목록 (저장 우선 — 최소 조회) */

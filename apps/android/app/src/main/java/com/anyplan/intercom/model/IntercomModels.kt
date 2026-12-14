@@ -4,37 +4,32 @@ package com.anyplan.intercom.model
 
 enum class IntercomRole(val wire: String, val label: String, val colorHex: Long) {
     LEAD("lead", "총괄", 0xFFE23B3B),
-    AUDIO("audio", "음향", 0xFFF59E0B),
-    VIDEO("video", "영상", 0xFF22C55E),
-    LIGHTING("lighting", "조명", 0xFFA78BFA),
-    FLOOR("floor", "진행", 0xFF3D8BFF),
+    MID("mid", "중간", 0xFFF59E0B),
+    TEAM("team", "팀장", 0xFF22C55E),
+    CREW("crew", "대원", 0xFF3D8BFF),
+    OPS("ops", "상황실", 0xFFA78BFA),
     GUEST("guest", "게스트", 0xFF94A3B8);
 
     val defaultChannel: ChannelId
-        get() = when (this) {
-            LEAD -> ChannelId.ALL
-            AUDIO -> ChannelId.AUDIO
-            VIDEO -> ChannelId.VIDEO
-            LIGHTING -> ChannelId.LIGHT
-            FLOOR -> ChannelId.FLOOR
-            GUEST -> ChannelId.ALL
-        }
+        get() = ChannelId.ALL
 
-    val isCrew: Boolean get() = this != GUEST
+    /** 트리 음성 역할 (상황실·게스트 제외) */
+    val isCrew: Boolean get() = this == LEAD || this == MID || this == TEAM || this == CREW
+    val isOps: Boolean get() = this == OPS
     val canControlAllCall: Boolean get() = this == LEAD
     val canControlTally: Boolean get() = this == LEAD
-    val isTallyTarget: Boolean get() = this == VIDEO
+    val isTallyTarget: Boolean get() = this == CREW
     val canSetVoiceAccess: Boolean get() = this == LEAD
 
     companion object {
         fun fromWire(value: String): IntercomRole = when (value) {
-            "lead", "director", "switcher" -> LEAD
-            "audio" -> AUDIO
-            "video", "camera" -> VIDEO
-            "lighting" -> LIGHTING
-            "floor" -> FLOOR
+            "lead", "director", "switcher", "commander" -> LEAD
+            "mid", "supervisor", "audio", "video", "lighting" -> MID
+            "team", "floor" -> TEAM
+            "crew", "camera", "member" -> CREW
+            "ops", "situation" -> OPS
             "guest", "observer" -> GUEST
-            else -> VIDEO
+            else -> CREW
         }
     }
 }
@@ -124,11 +119,10 @@ enum class MacroId(val wire: String, val label: String) {
         /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 — 역할별 핵심만 */
         fun forRole(role: IntercomRole): List<MacroId> = when (role) {
             IntercomRole.LEAD -> listOf(STANDBY, ON_AIR, GO, HOLD, CUT, ALL_CALL)
-            IntercomRole.AUDIO -> listOf(MIC_CHECK, LEVEL_CHECK, HOLD, QUIET)
-            IntercomRole.VIDEO -> listOf(ROLLING, CUT, ANGLE_FIX, COMING)
-            IntercomRole.LIGHTING -> listOf(LIGHTS_UP, LIGHTS_DOWN, BLACKOUT, GO)
-            IntercomRole.FLOOR -> listOf(ANNOUNCE, SEATS, CUE_WAIT, GO)
-            IntercomRole.GUEST -> emptyList()
+            IntercomRole.MID -> listOf(STANDBY, GO, HOLD, QUIET)
+            IntercomRole.TEAM -> listOf(ROLLING, CUT, GO, HOLD)
+            IntercomRole.CREW -> listOf(READY, COMING, HOLD, GO)
+            IntercomRole.OPS, IntercomRole.GUEST -> emptyList()
         }
     }
 }
@@ -196,10 +190,13 @@ data class RoomParticipant(
     val tally: TallyState,
     val joinedAt: String,
     val isHost: Boolean,
-    /** 총괄 송신 대상: all | lead | audio | video | lighting | floor */
+    /** 총괄 송신 대상: all | lead | mid | team | crew | ops | guest */
     val transmitTarget: String = "all",
-    /** 게스트 음성 권한. 감독은 항상 voice */
-    val voiceAccess: VoiceAccess = VoiceAccess.VOICE
+    /** 게스트·상황실 음성 권한. 트리 음성 역할은 항상 voice */
+    val voiceAccess: VoiceAccess = VoiceAccess.VOICE,
+    /** 가지 경로 (enterprise) */
+    val branchPath: String = "",
+    val parentPeerId: String? = null
 )
 
 data class RoomState(

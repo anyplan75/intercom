@@ -1,5 +1,10 @@
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
+import {
+  featureFlagsForTier,
+  parseContractTier,
+  type IntercomFeatureFlags,
+} from "@intercom/types";
 
 // 루트 .env → server/.env 순으로 읽음 (값은 커밋하지 않음)
 loadEnv({ path: path.resolve(process.cwd(), "../.env") });
@@ -27,6 +32,30 @@ function resolveCaptionStoreDir(): string {
   return path.resolve(__dirname, "../../data/captions");
 }
 
+function resolveFeatures(): IntercomFeatureFlags {
+  const tier = parseContractTier(process.env.INTERCOM_TIER);
+  const base = featureFlagsForTier(tier);
+  // 개별 플래그로 덮어쓰기 가능 (다른 프로젝트 콘솔 연계 전제)
+  const roleTreeEnv = process.env.INTERCOM_FEATURE_ROLE_TREE?.trim().toLowerCase();
+  const opsEnv = process.env.INTERCOM_FEATURE_SITUATION_ROOM?.trim().toLowerCase();
+  return {
+    ...base,
+    roleTree:
+      roleTreeEnv === "1" || roleTreeEnv === "true"
+        ? true
+        : roleTreeEnv === "0" || roleTreeEnv === "false"
+          ? false
+          : base.roleTree,
+    situationRoom:
+      opsEnv === "1" || opsEnv === "true"
+        ? true
+        : opsEnv === "0" || opsEnv === "false"
+          ? false
+          : base.situationRoom,
+    capacity: base.capacity,
+  };
+}
+
 export const config = {
   port: Number(process.env.PORT || 3100),
   version: process.env.npm_package_version || "0.1.0",
@@ -40,4 +69,11 @@ export const config = {
   turnCredentialTtlSec: Number(process.env.TURN_CREDENTIAL_TTL_SECONDS || 86400),
   /** 방 종료 자막 JSON 저장 폴더 — CAPTION_STORE_DIR 로 덮어쓰기 */
   captionStoreDir: resolveCaptionStoreDir(),
+  /** 계약 티어·대규모 기능 플래그 (기본 general=소규모) */
+  features: resolveFeatures(),
+  /**
+   * 외부 상황실 웹훅 URL (비밀). 있으면 features.externalMirror.webhookConfigured=true.
+   * 실전송은 아직 stub — GPS Tracker 등 연동 시 활성화.
+   */
+  captionMirrorWebhookUrl: (process.env.CAPTION_MIRROR_WEBHOOK_URL || "").trim(),
 };

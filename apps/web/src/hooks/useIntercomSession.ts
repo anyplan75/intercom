@@ -31,7 +31,7 @@ import {
   requestMicrophone,
   unlockAudioContext,
 } from "@/lib/audio";
-import { iceConfigUrl } from "@/lib/signalingUrl";
+import { featuresUrl, iceConfigUrl } from "@/lib/signalingUrl";
 import { loadOrCreatePeerId } from "@/lib/peerStorage";
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
 import {
@@ -52,6 +52,8 @@ export interface JoinFormValues {
   nickname: string;
   role: IntercomRole;
   channel: ChannelId;
+  branchPath?: string;
+  parentPeerId?: string;
 }
 
 export interface CaptionLine {
@@ -63,6 +65,7 @@ export interface CaptionLine {
   interim: boolean;
   at: string;
   local?: boolean;
+  branchPath?: string;
 }
 
 export interface UseIntercomSessionResult {
@@ -318,6 +321,19 @@ export function useIntercomSession(): UseIntercomSessionResult {
         if (!iceRes.ok) throw new Error("ICE 설정을 가져오지 못했습니다");
         const iceConfig = (await iceRes.json()) as IceConfigResponse;
 
+        let roleTreeEnabled = false;
+        try {
+          const featRes = await fetch(featuresUrl(values.serverUrl), {
+            signal: AbortSignal.timeout(8000),
+          });
+          if (featRes.ok) {
+            const feat = (await featRes.json()) as { roleTree?: boolean };
+            roleTreeEnabled = Boolean(feat.roleTree);
+          }
+        } catch {
+          /* 구버전 서버 — 가지 음성 off */
+        }
+
         await requestWakeLock();
         wakeCleanupRef.current = attachWakeLockVisibility();
 
@@ -357,6 +373,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
           },
         });
         meshRef.current = mesh;
+        mesh.setRoleTreeEnabled(roleTreeEnabled);
         await mesh.setIceFromConfig(iceConfig);
         mesh.setLocalStream(stream);
         recorderRef.current.attach(stream);
@@ -392,6 +409,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
               role: values.role,
               channel: values.channel,
               peerId,
+              branchPath: values.branchPath,
+              parentPeerId: values.parentPeerId,
             },
             (res: { ok: boolean; self?: RoomParticipant; room?: RoomState; message?: string }) => {
               clearTimeout(timer);
@@ -432,6 +451,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
               role: v.role,
               channel: selfRef.current?.channel || v.channel,
               peerId: loadOrCreatePeerId(),
+              branchPath: selfRef.current?.branchPath || v.branchPath,
+              parentPeerId: selfRef.current?.parentPeerId || v.parentPeerId,
             },
             (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
               clearTimeout(timer);
@@ -535,6 +556,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
             text: payload.text,
             interim: payload.interim,
             at: payload.at,
+            branchPath: payload.branchPath,
           };
           if (payload.interim) {
             setCaptions((prev) => {
@@ -744,7 +766,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-macro-local`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
-      role: selfRef.current?.role || "video",
+      role: selfRef.current?.role || "crew",
       text: `[${MACRO_LABELS[macroId]}]`,
       interim: false,
       at: new Date().toISOString(),
@@ -760,7 +782,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-text`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
-      role: selfRef.current?.role || "video",
+      role: selfRef.current?.role || "crew",
       text: trimmed,
       interim: false,
       at: new Date().toISOString(),

@@ -293,6 +293,7 @@ class SignalingClient {
         } else {
             VoiceAccess.fromWire(obj.optString("voiceAccess", "caption"))
         }
+        val parentRaw = obj.optString("parentPeerId", "")
         return RoomParticipant(
             peerId = obj.optString("peerId"),
             socketId = obj.optString("socketId"),
@@ -304,7 +305,9 @@ class SignalingClient {
             joinedAt = obj.optString("joinedAt"),
             isHost = obj.optBoolean("isHost", false),
             transmitTarget = obj.optString("transmitTarget", "all").ifBlank { "all" },
-            voiceAccess = access
+            voiceAccess = access,
+            branchPath = obj.optString("branchPath", ""),
+            parentPeerId = parentRaw.ifBlank { null }
         )
     }
 }

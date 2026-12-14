@@ -92,6 +92,8 @@ export class WebRtcMesh {
   private self: RoomParticipant | null = null;
   private hostPeerId: string | null = null;
   private allCallActive = false;
+  /** enterprise 가지 음성 — GET /api/features.roleTree */
+  private roleTreeEnabled = false;
   private participants = new Map<string, RoomParticipant>();
   private transmitEnabled = false;
   private muted = false;
@@ -279,7 +281,7 @@ export class WebRtcMesh {
         peerId: fromPeerId,
         socketId: "",
         nickname: fromPeerId.slice(0, 6),
-        role: "video" as const,
+        role: "crew" as const,
         channel: "ALL" as const,
         muted: false,
         tally: "none" as const,
@@ -287,6 +289,8 @@ export class WebRtcMesh {
         isHost: false,
         transmitTarget: "all" as const,
         voiceAccess: "voice" as const,
+        branchPath: "",
+        parentPeerId: null,
       };
       await this.ensurePeer(remote);
       link = this.links.get(fromPeerId);
@@ -369,11 +373,20 @@ export class WebRtcMesh {
     /* 원격 오디오 엘리먼트 음소거는 UI 쪽에서 participants·allCall을 보고 적용 */
   }
 
+  setRoleTreeEnabled(on: boolean): void {
+    this.roleTreeEnabled = on;
+  }
+
   canHear(remotePeerId: string): boolean {
     if (!this.self) return false;
     const remote = this.participants.get(remotePeerId);
     if (!remote) return false;
-    return shouldHearPeer(this.self, remote, this.allCallActive);
+    return shouldHearPeer(
+      this.self,
+      remote,
+      this.allCallActive,
+      this.roleTreeEnabled,
+    );
   }
 
   private async refreshBadges(): Promise<void> {

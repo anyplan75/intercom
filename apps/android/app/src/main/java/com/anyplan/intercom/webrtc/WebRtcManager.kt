@@ -212,7 +212,7 @@ class WebRtcManager(context: Context) {
                     peerId = fromPeerId,
                     socketId = "",
                     nickname = fromPeerId.take(6),
-                    role = com.anyplan.intercom.model.IntercomRole.VIDEO,
+                    role = com.anyplan.intercom.model.IntercomRole.CREW,
                     channel = ChannelId.ALL,
                     muted = false,
                     tally = com.anyplan.intercom.model.TallyState.NONE,

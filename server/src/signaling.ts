@@ -4,6 +4,7 @@ import {
   ClientEvents,
   MACRO_LABELS,
   ServerEvents,
+  coerceRoleForFeatures,
   normalizeChannel,
   normalizeRole,
   normalizeTransmitTarget,
@@ -24,6 +25,10 @@ import {
   type VoiceClipEndedPayload,
   type VoiceClipEnqueuePayload,
 } from "@intercom/types";
+import {
+  buildCaptionMirrorEvent,
+  publishCaptionMirror,
+} from "./captionMirror";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { rooms } from "./rooms";
@@ -89,10 +94,22 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "bad_join", "roomId와 nickname이 필요합니다");
         return;
       }
-      const role = normalizeRole(payload.role);
+      const rawRole = normalizeRole(payload.role);
+      const role = rawRole
+        ? coerceRoleForFeatures(rawRole, config.features)
+        : null;
       const channel = normalizeChannel(payload.channel);
       if (!role) {
-        fail(socket, ack, "bad_role", "역할이 올바르지 않습니다");
+        fail(
+          socket,
+          ack,
+          rawRole && !coerceRoleForFeatures(rawRole, config.features)
+            ? "feature_locked"
+            : "bad_role",
+          rawRole && !coerceRoleForFeatures(rawRole, config.features)
+            ? "이 역할은 현재 계약 티어에서 잠겨 있습니다"
+            : "역할이 올바르지 않습니다",
+        );
         return;
       }
       if (!channel) {
@@ -107,7 +124,14 @@ export function attachSignaling(httpServer: HttpServer) {
         role,
         channel,
         payload.peerId,
+        payload.branchPath,
+        payload.parentPeerId,
       );
+
+      if ("error" in result) {
+        fail(socket, ack, result.error, result.message);
+        return;
+      }
 
       if (result.replacedSocketId) {
         io.to(result.replacedSocketId).emit(ServerEvents.error, {
@@ -367,6 +391,7 @@ export function attachSignaling(httpServer: HttpServer) {
         text: text.slice(0, 500),
         interim,
         at: new Date().toISOString(),
+        branchPath: ctx.peer.branchPath || "",
       };
       if (!interim) {
         captionStore.append({
@@ -378,10 +403,23 @@ export function attachSignaling(httpServer: HttpServer) {
           timestamp: event.at,
         });
       }
-      // 발신자 로컬 표시 + 총괄 송신 대상에 맞는 피어만
+      // 발신자 로컬 표시 + 가지/송신대상 + 상황실 미러
       for (const sid of rooms.reachableSocketIds(socket.id)) {
         io.to(sid).emit(ServerEvents.captionText, event);
       }
+      // 외부 상황실(GPS Tracker 등) 연동 자리 — stub publisher
+      publishCaptionMirror(
+        buildCaptionMirrorEvent({
+          roomId: ctx.room.roomId,
+          fromPeerId: event.fromPeerId,
+          nickname: event.nickname,
+          role: event.role,
+          branchPath: event.branchPath,
+          text: event.text,
+          interim,
+          at: event.at,
+        }),
+      );
       if (typeof ack === "function") ack({ ok: true });
     });
 
