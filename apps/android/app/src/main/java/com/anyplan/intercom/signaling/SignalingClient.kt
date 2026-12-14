@@ -295,7 +295,8 @@ class SignalingClient {
             muted = obj.optBoolean("muted", false),
             tally = TallyState.fromWire(obj.optString("tally")),
             joinedAt = obj.optString("joinedAt"),
-            isHost = obj.optBoolean("isHost", false)
+            isHost = obj.optBoolean("isHost", false),
+            transmitTarget = obj.optString("transmitTarget", "all").ifBlank { "all" }
         )
     }
 }

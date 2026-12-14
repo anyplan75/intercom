@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { CaptionSize } from "@intercom/types";
+import {
+  ROLE_COLORS,
+  ROLE_LABELS,
+  type CaptionSize,
+  type IntercomRole,
+} from "@intercom/types";
 import type { CaptionLine } from "@/hooks/useIntercomSession";
 
 const SIZE_CLASS: Record<CaptionSize, string> = {
-  sm: "text-xs",
-  md: "text-sm",
-  lg: "text-base",
+  sm: "text-sm",
+  md: "text-base",
+  lg: "text-lg",
 };
 
 export function CaptionBar({
   captions,
   interimCaption,
+  interimRole,
   captionSize,
   onCaptionSize,
   speechSupported,
@@ -22,6 +28,7 @@ export function CaptionBar({
 }: {
   captions: CaptionLine[];
   interimCaption: string;
+  interimRole: IntercomRole;
   captionSize: CaptionSize;
   onCaptionSize: (size: CaptionSize) => void;
   speechSupported: boolean;
@@ -61,25 +68,35 @@ export function CaptionBar({
 
       <div
         ref={listRef}
-        className={`max-h-40 space-y-1 overflow-y-auto ${SIZE_CLASS[captionSize]}`}
+        className={`max-h-52 space-y-1.5 overflow-y-auto ${SIZE_CLASS[captionSize]}`}
       >
         {finalsNewestFirst.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
-          <p className="text-ink-muted">아직 자막이 없습니다.</p>
+          <p className="text-sm text-ink-muted">아직 자막이 없습니다.</p>
         ) : null}
         {interimCaption ? (
-          <p className="leading-snug text-sky-300/90 italic">나: {interimCaption}</p>
+          <CaptionRow
+            nickname="나"
+            role={interimRole}
+            text={interimCaption}
+            interim
+          />
         ) : null}
         {remoteInterim.map((line) => (
-          <p key={line.id} className="leading-snug text-ink-muted italic">
-            <span>{line.nickname}: </span>
-            {line.text}
-          </p>
+          <CaptionRow
+            key={line.id}
+            nickname={line.nickname}
+            role={line.role}
+            text={line.text}
+            interim
+          />
         ))}
         {finalsNewestFirst.map((line) => (
-          <p key={line.id} className="leading-snug">
-            <span className="text-ink-muted">{line.nickname}: </span>
-            {line.text}
-          </p>
+          <CaptionRow
+            key={line.id}
+            nickname={line.nickname}
+            role={line.role}
+            text={line.text}
+          />
         ))}
       </div>
 
@@ -107,9 +124,35 @@ export function CaptionBar({
         </div>
       ) : (
         <p className="mt-2 text-[11px] text-ink-muted">
-          PTT·핸즈프리 송신 중에만 음성 자막(ko-KR). 루프백으로 타인 말이 내 자막이 되지 않게 막음
+          PTT·핸즈프리 송신 중에만 음성 자막(ko-KR). 그룹별 색·큰 글씨
         </p>
       )}
     </section>
+  );
+}
+
+function CaptionRow({
+  nickname,
+  role,
+  text,
+  interim,
+}: {
+  nickname: string;
+  role: IntercomRole;
+  text: string;
+  interim?: boolean;
+}) {
+  const color = ROLE_COLORS[role] || "#94A3B8";
+  return (
+    <p
+      className={`leading-snug font-semibold ${interim ? "italic opacity-90" : ""}`}
+      style={{ color }}
+    >
+      <span className="mr-1 text-[0.75em] font-bold opacity-80">
+        [{ROLE_LABELS[role]}]
+      </span>
+      <span className="opacity-80">{nickname}: </span>
+      {text}
+    </p>
   );
 }

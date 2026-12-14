@@ -204,12 +204,13 @@ class WebRtcManager(context: Context) {
                     peerId = fromPeerId,
                     socketId = "",
                     nickname = fromPeerId.take(6),
-                    role = com.anyplan.intercom.model.IntercomRole.CAMERA,
+                    role = com.anyplan.intercom.model.IntercomRole.VIDEO,
                     channel = ChannelId.ALL,
                     muted = false,
                     tally = com.anyplan.intercom.model.TallyState.NONE,
                     joinedAt = "",
-                    isHost = false
+                    isHost = false,
+                    transmitTarget = "all"
                 )
             )
         }

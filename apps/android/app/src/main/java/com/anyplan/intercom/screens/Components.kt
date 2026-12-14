@@ -138,7 +138,7 @@ fun ChannelTabs(active: ChannelId, onChange: (ChannelId) -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    channel.wire,
+                    channel.label,
                     color = if (selected) Color.White else InkMuted,
                     fontWeight = FontWeight.Bold
                 )

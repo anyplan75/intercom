@@ -117,7 +117,7 @@ fun RoomScreen(controller: IntercomController) {
 
         AllCallBanner(
             active = state.allCallActive,
-            canControl = me.role == IntercomRole.DIRECTOR,
+            canControl = me.role.canControlAllCall,
             onStart = { controller.startAllCall() },
             onStop = { controller.stopAllCall() }
         )
@@ -203,7 +203,7 @@ fun RoomScreen(controller: IntercomController) {
             }
         }
 
-        if (me.role == IntercomRole.DIRECTOR || me.role == IntercomRole.SWITCHER) {
+        if (me.role.canControlTally) {
             SecondaryTextButton("탈리 패널") { showTally = true }
         }
 
@@ -336,9 +336,9 @@ fun RoomScreen(controller: IntercomController) {
             containerColor = InkPanel,
             text = {
                 Column {
-                    val cameras = state.participants.filter { it.role == IntercomRole.CAMERA }
+                    val cameras = state.participants.filter { it.role.isTallyTarget }
                     if (cameras.isEmpty()) {
-                        Text("카메라 역할 참가자가 없습니다.", color = InkMuted)
+                        Text("영상 역할 참가자가 없습니다.", color = InkMuted)
                     } else {
                         cameras.forEach { peer ->
                             Text(peer.nickname, color = InkText, fontWeight = FontWeight.Bold)

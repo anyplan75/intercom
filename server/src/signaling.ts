@@ -4,6 +4,9 @@ import {
   ClientEvents,
   MACRO_LABELS,
   ServerEvents,
+  normalizeChannel,
+  normalizeRole,
+  normalizeTransmitTarget,
   type CallPingPayload,
   type CaptionTextPayload,
   type ChannelSetPayload,
@@ -14,12 +17,11 @@ import {
   type SignalIcePayload,
   type SignalOfferPayload,
   type TallySetPayload,
+  type TransmitTargetSetPayload,
 } from "@intercom/types";
 import { config } from "./config";
 import { rooms } from "./rooms";
 
-const ROLES = new Set(["director", "switcher", "camera", "audio"]);
-const CHANNELS = new Set(["ALL", "CAM", "STAGE"]);
 const TALLIES = new Set(["none", "preview", "program"]);
 const MACROS = new Set(Object.keys(MACRO_LABELS));
 
@@ -48,11 +50,13 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "bad_join", "roomId와 nickname이 필요합니다");
         return;
       }
-      if (!ROLES.has(payload.role)) {
+      const role = normalizeRole(payload.role);
+      const channel = normalizeChannel(payload.channel);
+      if (!role) {
         fail(socket, ack, "bad_role", "역할이 올바르지 않습니다");
         return;
       }
-      if (!CHANNELS.has(payload.channel)) {
+      if (!channel) {
         fail(socket, ack, "bad_channel", "채널이 올바르지 않습니다");
         return;
       }
@@ -61,8 +65,8 @@ export function attachSignaling(httpServer: HttpServer) {
         socket.id,
         payload.roomId.trim().toUpperCase(),
         payload.nickname.trim(),
-        payload.role,
-        payload.channel,
+        role,
+        channel,
         payload.peerId,
       );
 
@@ -108,11 +112,12 @@ export function attachSignaling(httpServer: HttpServer) {
     });
 
     socket.on(ClientEvents.channelSet, (payload: ChannelSetPayload, ack?) => {
-      if (!CHANNELS.has(payload?.channel)) {
+      const channel = normalizeChannel(payload?.channel);
+      if (!channel) {
         fail(socket, ack, "bad_channel", "채널이 올바르지 않습니다");
         return;
       }
-      const peer = rooms.setChannel(socket.id, payload.channel);
+      const peer = rooms.setChannel(socket.id, channel);
       if (!peer) {
         fail(socket, ack, "not_in_room", "방에 입장한 뒤 사용하세요");
         return;
@@ -197,6 +202,27 @@ export function attachSignaling(httpServer: HttpServer) {
       if (typeof ack === "function") ack({ ok: true });
     });
 
+    socket.on(ClientEvents.transmitTargetSet, (payload: TransmitTargetSetPayload, ack?) => {
+      const target = normalizeTransmitTarget(payload?.target);
+      if (!target) {
+        fail(socket, ack, "bad_target", "송신 대상이 올바르지 않습니다");
+        return;
+      }
+      const result = rooms.setTransmitTarget(socket.id, target);
+      if ("error" in result) {
+        fail(
+          socket,
+          ack,
+          result.error,
+          result.error === "forbidden" ? "총괄만 송신 대상을 바꿀 수 있습니다" : "방에 입장한 뒤 사용하세요",
+        );
+        return;
+      }
+      const ctx = rooms.getBySocket(socket.id)!;
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: result });
+      if (typeof ack === "function") ack({ ok: true });
+    });
+
     socket.on(ClientEvents.captionText, (payload: CaptionTextPayload, ack?) => {
       const ctx = rooms.getBySocket(socket.id);
       if (!ctx) {
@@ -211,12 +237,15 @@ export function attachSignaling(httpServer: HttpServer) {
       const event = {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,
+        role: ctx.peer.role,
         text: text.slice(0, 500),
         interim: Boolean(payload.interim),
         at: new Date().toISOString(),
       };
-      // 발신자는 로컬에서 이미 표시 — 방에 있는 다른 피어에게만 브로드캐스트
-      socket.to(`room:${ctx.room.roomId}`).emit(ServerEvents.captionText, event);
+      // 발신자 로컬 표시 + 총괄 송신 대상에 맞는 피어만
+      for (const sid of rooms.reachableSocketIds(socket.id)) {
+        io.to(sid).emit(ServerEvents.captionText, event);
+      }
       if (typeof ack === "function") ack({ ok: true });
     });
 
@@ -233,12 +262,14 @@ export function attachSignaling(httpServer: HttpServer) {
       const event = {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,
+        role: ctx.peer.role,
         macroId: payload.macroId,
         label: MACRO_LABELS[payload.macroId as keyof typeof MACRO_LABELS],
         at: new Date().toISOString(),
       };
-      // 발신자 로컬 push와 겹치지 않도록 타인에게만 전달
-      socket.to(`room:${ctx.room.roomId}`).emit(ServerEvents.macro, event);
+      for (const sid of rooms.reachableSocketIds(socket.id)) {
+        io.to(sid).emit(ServerEvents.macro, event);
+      }
       if (typeof ack === "function") ack({ ok: true });
     });
 

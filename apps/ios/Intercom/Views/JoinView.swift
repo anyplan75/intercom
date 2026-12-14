@@ -5,8 +5,8 @@ struct JoinView: View {
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var roomId: String = ""
     @State private var nickname: String = ""
-    @State private var role: IntercomRole = .camera
-    @State private var channel: ChannelId = .ALL
+    @State private var role: IntercomRole = .video
+    @State private var channel: ChannelId = .VIDEO
 
     var body: some View {
         ScrollView {
@@ -19,7 +19,7 @@ struct JoinView: View {
                     Text("스마트인터컴")
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
-                    Text("방 번호·역할·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.")
+                    Text("방 번호·역할 그룹·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
@@ -34,19 +34,22 @@ struct JoinView: View {
                     field("닉네임", text: $nickname, prompt: "CAM1")
 
                     HStack(spacing: 12) {
-                        labeled("역할") {
-                            Picker("역할", selection: $role) {
+                        labeled("역할 그룹") {
+                            Picker("역할 그룹", selection: $role) {
                                 ForEach(IntercomRole.allCases) { item in
                                     Text(item.label).tag(item)
                                 }
                             }
                             .pickerStyle(.menu)
                             .tint(IntercomTheme.text)
+                            .onChange(of: role) { newValue in
+                                channel = newValue.defaultChannel
+                            }
                         }
                         labeled("채널") {
                             Picker("채널", selection: $channel) {
                                 ForEach(ChannelId.allCases) { item in
-                                    Text(item.rawValue).tag(item)
+                                    Text(item.label).tag(item)
                                 }
                             }
                             .pickerStyle(.menu)

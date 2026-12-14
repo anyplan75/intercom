@@ -246,12 +246,13 @@ export class WebRtcMesh {
         peerId: fromPeerId,
         socketId: "",
         nickname: fromPeerId.slice(0, 6),
-        role: "camera" as const,
+        role: "video" as const,
         channel: "ALL" as const,
         muted: false,
         tally: "none" as const,
         joinedAt: new Date().toISOString(),
         isHost: false,
+        transmitTarget: "all" as const,
       };
       await this.ensurePeer(remote);
       link = this.links.get(fromPeerId);

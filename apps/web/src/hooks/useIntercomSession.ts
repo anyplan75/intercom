@@ -17,6 +17,7 @@ import {
   type RoomParticipant,
   type RoomState,
   type TallyState,
+  type TransmitTarget,
 } from "@intercom/types";
 import {
   LevelMeter,
@@ -46,6 +47,7 @@ export interface CaptionLine {
   id: string;
   fromPeerId: string;
   nickname: string;
+  role: IntercomRole;
   text: string;
   interim: boolean;
   at: string;
@@ -85,6 +87,7 @@ export interface UseIntercomSessionResult {
   callPeer: (peerId: string) => void;
   sendMacro: (macroId: MacroId) => void;
   sendTextCaption: (text: string) => void;
+  setTransmitTarget: (target: TransmitTarget) => void;
   audioRefsBind: (peerId: string, el: HTMLAudioElement | null) => void;
 }
 
@@ -430,6 +433,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
             id: `${payload.at}-${payload.fromPeerId}-${payload.interim ? "i" : "f"}`,
             fromPeerId: payload.fromPeerId,
             nickname: payload.nickname,
+            role: payload.role,
             text: payload.text,
             interim: payload.interim,
             at: payload.at,
@@ -454,6 +458,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
             id: `${payload.at}-macro-${payload.macroId}`,
             fromPeerId: payload.fromPeerId,
             nickname: payload.nickname,
+            role: payload.role,
             text: `[${payload.label}]`,
             interim: false,
             at: payload.at,
@@ -503,6 +508,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 id: `${Date.now()}-local`,
                 fromPeerId: selfRef.current?.peerId || "local",
                 nickname: selfRef.current?.nickname || values.nickname,
+                role: selfRef.current?.role || values.role,
                 text,
                 interim: false,
                 at: new Date().toISOString(),
@@ -587,6 +593,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-macro-local`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
+      role: selfRef.current?.role || "video",
       text: `[${MACRO_LABELS[macroId]}]`,
       interim: false,
       at: new Date().toISOString(),
@@ -602,12 +609,35 @@ export function useIntercomSession(): UseIntercomSessionResult {
       id: `${Date.now()}-text`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
+      role: selfRef.current?.role || "video",
       text: trimmed,
       interim: false,
       at: new Date().toISOString(),
       local: true,
     });
   }, [pushFinalCaption]);
+
+  const setTransmitTarget = useCallback((target: TransmitTarget) => {
+    socketRef.current?.emit(ClientEvents.transmitTargetSet, { target });
+    setSelf((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, transmitTarget: target };
+      selfRef.current = next;
+      meshRef.current?.setSelf(next);
+      return next;
+    });
+    setRoom((prev) => {
+      if (!prev || !selfRef.current) return prev;
+      const participants = prev.participants.map((p) =>
+        p.peerId === selfRef.current!.peerId ? { ...p, transmitTarget: target } : p,
+      );
+      const next = { ...prev, participants };
+      roomRef.current = next;
+      meshRef.current?.setParticipants(participants);
+      return next;
+    });
+    applyRemoteAudioGraph();
+  }, [applyRemoteAudioGraph]);
 
   const audioRefsBind = useCallback((peerId: string, el: HTMLAudioElement | null) => {
     if (!el) {
@@ -683,6 +713,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     callPeer,
     sendMacro,
     sendTextCaption,
+    setTransmitTarget,
     audioRefsBind,
   };
 }

@@ -4,58 +4,112 @@ import Foundation
 /// `@intercom/types` / `server/src/types.ts` 와 100% 동일한 계약
 
 enum IntercomRole: String, Codable, CaseIterable, Identifiable {
-    case director
-    case switcher
-    case camera
+    case lead
     case audio
+    case video
+    case lighting
+    case floor
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .director: return "감독"
-        case .switcher: return "스위처"
-        case .camera: return "카메라"
+        case .lead: return "총괄"
         case .audio: return "음향"
+        case .video: return "영상"
+        case .lighting: return "조명"
+        case .floor: return "진행"
         }
     }
 
     var badgeColorHex: String {
         switch self {
-        case .director: return "E23B3B"
-        case .switcher: return "3D8BFF"
-        case .camera: return "22C55E"
+        case .lead: return "E23B3B"
         case .audio: return "F59E0B"
+        case .video: return "22C55E"
+        case .lighting: return "A78BFA"
+        case .floor: return "3D8BFF"
         }
     }
+
+    var defaultChannel: ChannelId {
+        switch self {
+        case .lead: return .ALL
+        case .audio: return .AUDIO
+        case .video: return .VIDEO
+        case .lighting: return .LIGHT
+        case .floor: return .FLOOR
+        }
+    }
+
+    var canControlAllCall: Bool { self == .lead }
+    var canControlTally: Bool { self == .lead }
+    var isTallyTarget: Bool { self == .video }
 
     /// types `MACRO_BY_ROLE` 와 동일 — 공통 + 역할 전용
     var macros: [MacroId] {
         switch self {
-        case .director:
+        case .lead:
             return MacroId.common + [
                 .on_air, .rehearsal, .all_call, .go, .cue_wait,
-                .rolling, .cut, .take, .reset, .camera, .audio,
-            ]
-        case .switcher:
-            return MacroId.common + [
-                .on_air, .rolling, .cut, .take, .go, .cue_wait, .reset, .camera,
-            ]
-        case .camera:
-            return MacroId.common + [
-                .rolling, .cut, .angle_fix, .coming, .take, .camera,
+                .rolling, .cut, .take, .reset, .camera, .audio, .announce,
             ]
         case .audio:
             return MacroId.common + [
                 .level_check, .mic_check, .audio, .on_air,
             ]
+        case .video:
+            return MacroId.common + [
+                .rolling, .cut, .angle_fix, .coming, .take, .camera,
+            ]
+        case .lighting:
+            return MacroId.common + [
+                .lights_up, .lights_down, .blackout, .go, .cue_wait, .reset, .on_air,
+            ]
+        case .floor:
+            return MacroId.common + [
+                .announce, .seats, .cue_wait, .go, .coming, .on_air, .rehearsal,
+            ]
+        }
+    }
+
+    /// 옛 wire 호환
+    static func fromWire(_ raw: String) -> IntercomRole {
+        switch raw {
+        case "lead", "director", "switcher": return .lead
+        case "audio": return .audio
+        case "video", "camera": return .video
+        case "lighting": return .lighting
+        case "floor": return .floor
+        default: return .video
         }
     }
 }
 
 enum ChannelId: String, Codable, CaseIterable, Identifiable {
-    case ALL, CAM, STAGE
+    case ALL, VIDEO, AUDIO, LIGHT, FLOOR
     var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .ALL: return "전체"
+        case .VIDEO: return "영상"
+        case .AUDIO: return "음향"
+        case .LIGHT: return "조명"
+        case .FLOOR: return "진행"
+        }
+    }
+
+    static func fromWire(_ raw: String) -> ChannelId {
+        switch raw {
+        case "ALL": return .ALL
+        case "VIDEO", "CAM": return .VIDEO
+        case "AUDIO": return .AUDIO
+        case "LIGHT": return .LIGHT
+        case "FLOOR", "STAGE": return .FLOOR
+        default: return .ALL
+        }
+    }
 }
 
 enum TallyState: String, Codable, CaseIterable {
@@ -118,6 +172,11 @@ enum MacroId: String, Codable, CaseIterable, Identifiable {
     case clear
     case coming
     case take
+    case lights_up
+    case lights_down
+    case blackout
+    case announce
+    case seats
 
     var id: String { rawValue }
 
@@ -146,6 +205,11 @@ enum MacroId: String, Codable, CaseIterable, Identifiable {
         case .clear: return "클리어"
         case .coming: return "갑니다"
         case .take: return "테이크"
+        case .lights_up: return "조명 업"
+        case .lights_down: return "조명 다운"
+        case .blackout: return "암전"
+        case .announce: return "안내"
+        case .seats: return "착석"
         }
     }
 }
@@ -233,6 +297,64 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
     var tally: TallyState
     var joinedAt: String
     var isHost: Bool
+    /// 총괄 송신 대상: all | lead | audio | video | lighting | floor
+    var transmitTarget: String
+
+    init(
+        peerId: String,
+        socketId: String,
+        nickname: String,
+        role: IntercomRole,
+        channel: ChannelId,
+        muted: Bool,
+        tally: TallyState,
+        joinedAt: String,
+        isHost: Bool,
+        transmitTarget: String = "all"
+    ) {
+        self.peerId = peerId
+        self.socketId = socketId
+        self.nickname = nickname
+        self.role = role
+        self.channel = channel
+        self.muted = muted
+        self.tally = tally
+        self.joinedAt = joinedAt
+        self.isHost = isHost
+        self.transmitTarget = transmitTarget
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        peerId = try c.decode(String.self, forKey: .peerId)
+        socketId = try c.decode(String.self, forKey: .socketId)
+        nickname = try c.decode(String.self, forKey: .nickname)
+        role = IntercomRole.fromWire(try c.decode(String.self, forKey: .role))
+        channel = ChannelId.fromWire(try c.decode(String.self, forKey: .channel))
+        muted = try c.decode(Bool.self, forKey: .muted)
+        tally = try c.decode(TallyState.self, forKey: .tally)
+        joinedAt = try c.decode(String.self, forKey: .joinedAt)
+        isHost = try c.decode(Bool.self, forKey: .isHost)
+        transmitTarget = try c.decodeIfPresent(String.self, forKey: .transmitTarget) ?? "all"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(peerId, forKey: .peerId)
+        try c.encode(socketId, forKey: .socketId)
+        try c.encode(nickname, forKey: .nickname)
+        try c.encode(role.rawValue, forKey: .role)
+        try c.encode(channel.rawValue, forKey: .channel)
+        try c.encode(muted, forKey: .muted)
+        try c.encode(tally.rawValue, forKey: .tally)
+        try c.encode(joinedAt, forKey: .joinedAt)
+        try c.encode(isHost, forKey: .isHost)
+        try c.encode(transmitTarget, forKey: .transmitTarget)
+    }
 
     var id: String { peerId }
 }

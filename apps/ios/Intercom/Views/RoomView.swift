@@ -13,7 +13,7 @@ struct RoomView: View {
                 if let room = controller.room, let selfPeer = controller.selfPeer {
                     AllCallBanner(
                         active: room.allCallActive,
-                        canControl: selfPeer.role == .director,
+                        canControl: selfPeer.role.canControlAllCall,
                         onStart: { controller.startAllCall() },
                         onStop: { controller.stopAllCall() }
                     )
@@ -21,7 +21,7 @@ struct RoomView: View {
                     transmitCard
                     MacroBar(role: selfPeer.role) { controller.sendMacro($0) }
                     CaptionPanel()
-                    if selfPeer.role == .director || selfPeer.role == .switcher {
+                    if selfPeer.role.canControlTally {
                         Button("탈리 패널") { showTally = true }
                             .buttonStyle(SecondaryButtonStyle())
                     }

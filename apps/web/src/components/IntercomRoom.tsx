@@ -1,21 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { ROLE_LABELS, type RoomParticipant } from "@intercom/types";
+import {
+  ROLE_LABELS,
+  canControlAllCall,
+  canControlTally,
+  canSetTransmitTarget,
+} from "@intercom/types";
 import type { UseIntercomSessionResult } from "@/hooks/useIntercomSession";
 import { AllCallBanner } from "./AllCallBanner";
 import { CaptionBar } from "./CaptionBar";
 import { ChannelTabs } from "./ChannelTabs";
 import { ConnectionBadgeView } from "./ConnectionBadgeView";
+import { GroupMonitor } from "./GroupMonitor";
 import { LevelMeterView } from "./LevelMeterView";
 import { MacroBar } from "./MacroBar";
 import { ParticipantDrawer } from "./ParticipantDrawer";
 import { QrInviteModal } from "./QrInviteModal";
 import { TallyPanel } from "./TallyPanel";
+import { TransmitTargetBar } from "./TransmitTargetBar";
 
-function tallyClass(p: RoomParticipant): string {
-  if (p.tally === "preview") return "tally-preview";
-  if (p.tally === "program") return "tally-program";
+function selfTallyClass(tally: string): string {
+  if (tally === "preview") return "tally-preview";
+  if (tally === "program") return "tally-program";
   return "";
 }
 
@@ -48,6 +55,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     callPeer,
     sendMacro,
     sendTextCaption,
+    setTransmitTarget,
     audioRefsBind,
   } = session;
 
@@ -57,11 +65,12 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
 
   if (!self || !room) return null;
 
-  const canTally = self.role === "director" || self.role === "switcher";
-  const canAllCall = self.role === "director";
+  const canTally = canControlTally(self.role);
+  const canAllCall = canControlAllCall(self.role);
+  const canTransmitTarget = canSetTransmitTarget(self.role);
 
   return (
-    <div className={`mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-3 px-3 py-4 ${tallyClass(self)}`}>
+    <div className={`mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-3 px-3 py-4 ${selfTallyClass(self.tally)}`}>
       <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-ink-line bg-ink-panel/90 px-3 py-3">
         <div>
           <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Room {room.roomId}</p>
@@ -103,6 +112,13 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
       />
 
       <ChannelTabs active={self.channel} onChange={setChannel} />
+
+      {canTransmitTarget ? (
+        <TransmitTargetBar
+          value={self.transmitTarget || "all"}
+          onChange={setTransmitTarget}
+        />
+      ) : null}
 
       <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
         <div className="mb-2 flex items-center justify-between">
@@ -157,6 +173,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
       <CaptionBar
         captions={captions}
         interimCaption={interimCaption}
+        interimRole={self.role}
         captionSize={captionSize}
         onCaptionSize={setCaptionSize}
         speechSupported={speechSupported}
@@ -172,27 +189,11 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         <TallyPanel participants={room.participants} onSet={setTally} />
       ) : null}
 
-      <section className="rounded-2xl border border-ink-line bg-ink-panel/60 p-3">
-        <h2 className="mb-2 text-sm font-medium">현장 참가자</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {room.participants.map((p) => (
-            <div
-              key={p.peerId}
-              className={`rounded-xl border border-ink-line bg-ink-bg px-3 py-2 ${tallyClass(p)} ${
-                callFlashPeerId === p.peerId ? "call-flash" : ""
-              }`}
-            >
-              <p className="truncate text-sm font-medium">
-                {p.nickname}
-                {p.peerId === self.peerId ? " (나)" : ""}
-              </p>
-              <p className="text-[11px] text-ink-muted">
-                {ROLE_LABELS[p.role]} · {p.channel}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <GroupMonitor
+        participants={room.participants}
+        selfPeerId={self.peerId}
+        callFlashPeerId={callFlashPeerId}
+      />
 
       {/* 원격 오디오 엘리먼트 */}
       <div className="sr-only" aria-hidden>

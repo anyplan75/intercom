@@ -81,7 +81,7 @@ struct ChannelTabs: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(ChannelId.allCases) { channel in
-                Button(channel.rawValue) { onChange(channel) }
+                Button(channel.label) { onChange(channel) }
                     .font(.subheadline.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
