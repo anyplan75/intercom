@@ -19,7 +19,7 @@ struct RoomView: View {
                     )
                     ChannelTabs(active: selfPeer.channel) { controller.setChannel($0) }
                     transmitCard
-                    MacroBar { controller.sendMacro($0) }
+                    MacroBar(role: selfPeer.role) { controller.sendMacro($0) }
                     CaptionPanel()
                     if selfPeer.role == .director || selfPeer.role == .switcher {
                         Button("탈리 패널") { showTally = true }

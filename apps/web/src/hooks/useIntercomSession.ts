@@ -152,11 +152,28 @@ export function useIntercomSession(): UseIntercomSessionResult {
     }
   }, []);
 
+  const isTransmitting = useCallback(() => {
+    return !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
+  }, []);
+
+  /** 송신 중일 때만 STT — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리는 것 방지 */
+  const syncSpeechCapture = useCallback(() => {
+    const speech = speechRef.current;
+    if (!speech) return;
+    if (isTransmitting()) {
+      speech.start();
+    } else {
+      speech.stop();
+      setInterimCaption("");
+    }
+  }, [isTransmitting]);
+
   const syncTransmit = useCallback(() => {
-    const live = !mutedRef.current && (handsFreeRef.current || pttHeldRef.current);
+    const live = isTransmitting();
     meshRef.current?.setTransmitEnabled(live);
     meshRef.current?.setMuted(mutedRef.current);
-  }, []);
+    syncSpeechCapture();
+  }, [isTransmitting, syncSpeechCapture]);
 
   const teardown = useCallback(() => {
     speechRef.current?.stop();
@@ -470,10 +487,16 @@ export function useIntercomSession(): UseIntercomSessionResult {
         if (speechSupported) {
           speechRef.current = createSpeechRecognizer({
             onInterim: (text) => {
+              // 루프백·지연 결과 무시 — PTT/핸즈프리 송신 중만 자막 송신
+              if (!isTransmitting()) return;
               setInterimCaption(text);
               socket.emit(ClientEvents.captionText, { text, interim: true });
             },
             onFinal: (text) => {
+              if (!isTransmitting()) {
+                setInterimCaption("");
+                return;
+              }
               setInterimCaption("");
               socket.emit(ClientEvents.captionText, { text, interim: false });
               pushFinalCaption({
@@ -487,7 +510,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
               });
             },
           });
-          speechRef.current?.start();
+          // 입장 직후 상시 STT 금지 — syncTransmit(송신 시)에서 start
+          syncSpeechCapture();
         }
       } catch (err) {
         teardown();
@@ -496,7 +520,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
         setJoining(false);
       }
     },
-    [applyRemoteAudioGraph, pushFinalCaption, speechSupported, syncTransmit, teardown],
+    [applyRemoteAudioGraph, isTransmitting, pushFinalCaption, speechSupported, syncSpeechCapture, syncTransmit, teardown],
   );
 
   const leave = useCallback(() => {

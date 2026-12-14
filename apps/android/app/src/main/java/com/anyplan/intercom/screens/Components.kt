@@ -191,9 +191,11 @@ fun AllCallBanner(
 }
 
 @Composable
-fun MacroBar(onSend: (MacroId) -> Unit) {
+fun MacroBar(role: IntercomRole, onSend: (MacroId) -> Unit) {
+    val macros = MacroId.forRole(role)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MacroId.entries.chunked(2).forEach { row ->
+        Text("상용구", color = InkText, fontWeight = FontWeight.SemiBold)
+        macros.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { macro ->
                     Text(

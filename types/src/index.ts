@@ -64,6 +64,68 @@ export const MACRO_LABELS: Record<MacroId, string> = {
   take: "테이크",
 };
 
+/** 모든 역할 공통 상용구 */
+export const MACRO_COMMON: readonly MacroId[] = [
+  "standby",
+  "ready",
+  "hold",
+  "quiet",
+  "clear",
+];
+
+/**
+ * 역할별 상용구 = 공통 + 역할 전용.
+ * 웹·iOS·Android가 이 목록과 동일해야 합니다.
+ */
+export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
+  director: [
+    ...MACRO_COMMON,
+    "on_air",
+    "rehearsal",
+    "all_call",
+    "go",
+    "cue_wait",
+    "rolling",
+    "cut",
+    "take",
+    "reset",
+    "camera",
+    "audio",
+  ],
+  switcher: [
+    ...MACRO_COMMON,
+    "on_air",
+    "rolling",
+    "cut",
+    "take",
+    "go",
+    "cue_wait",
+    "reset",
+    "camera",
+  ],
+  camera: [
+    ...MACRO_COMMON,
+    "rolling",
+    "cut",
+    "angle_fix",
+    "coming",
+    "take",
+    "camera",
+  ],
+  audio: [
+    ...MACRO_COMMON,
+    "level_check",
+    "mic_check",
+    "audio",
+    "on_air",
+  ],
+};
+
+/** 입장·역할 변경 시 UI가 쓸 상용구 목록 */
+export function macrosForRole(role: IntercomRole): MacroId[] {
+  return [...(MACRO_BY_ROLE[role] ?? MACRO_COMMON)];
+}
+
 export const ROLE_LABELS: Record<IntercomRole, string> = {
   director: "감독",
   switcher: "스위처",

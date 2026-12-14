@@ -28,6 +28,29 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
         case .audio: return "F59E0B"
         }
     }
+
+    /// types `MACRO_BY_ROLE` 와 동일 — 공통 + 역할 전용
+    var macros: [MacroId] {
+        switch self {
+        case .director:
+            return MacroId.common + [
+                .on_air, .rehearsal, .all_call, .go, .cue_wait,
+                .rolling, .cut, .take, .reset, .camera, .audio,
+            ]
+        case .switcher:
+            return MacroId.common + [
+                .on_air, .rolling, .cut, .take, .go, .cue_wait, .reset, .camera,
+            ]
+        case .camera:
+            return MacroId.common + [
+                .rolling, .cut, .angle_fix, .coming, .take, .camera,
+            ]
+        case .audio:
+            return MacroId.common + [
+                .level_check, .mic_check, .audio, .on_air,
+            ]
+        }
+    }
 }
 
 enum ChannelId: String, Codable, CaseIterable, Identifiable {
@@ -97,6 +120,9 @@ enum MacroId: String, Codable, CaseIterable, Identifiable {
     case take
 
     var id: String { rawValue }
+
+    /// types `MACRO_COMMON` 과 동일
+    static let common: [MacroId] = [.standby, .ready, .hold, .quiet, .clear]
 
     var label: String {
         switch self {

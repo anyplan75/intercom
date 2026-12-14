@@ -137,20 +137,25 @@ struct AllCallBanner: View {
 }
 
 struct MacroBar: View {
+    let role: IntercomRole
     let onSend: (MacroId) -> Void
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(MacroId.allCases) { macro in
-                Button(macro.label) { onSend(macro) }
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(IntercomTheme.panel)
-                    .foregroundStyle(IntercomTheme.text)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(IntercomTheme.line, lineWidth: 1))
+        VStack(alignment: .leading, spacing: 8) {
+            Text("상용구")
+                .font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(role.macros) { macro in
+                    Button(macro.label) { onSend(macro) }
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(IntercomTheme.panel)
+                        .foregroundStyle(IntercomTheme.text)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(IntercomTheme.line, lineWidth: 1))
+                }
             }
         }
     }
@@ -236,7 +241,7 @@ struct CaptionPanel: View {
                         .buttonStyle(SecondaryButtonStyle())
                 }
             } else {
-                Text("SFSpeechRecognizer (ko-KR) 임시·확정 자막")
+                Text("PTT·핸즈프리 송신 중에만 음성 자막(ko-KR)")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
             }

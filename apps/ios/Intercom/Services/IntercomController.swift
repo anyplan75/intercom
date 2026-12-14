@@ -61,11 +61,18 @@ final class IntercomController: ObservableObject {
         }
 
         speech.onInterim = { [weak self] text in
-            self?.interimCaption = text
-            self?.signaling.sendCaption(text: text, interim: true)
+            guard let self else { return }
+            // 송신 중만 — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리지 않게
+            guard self.isTransmitting else { return }
+            self.interimCaption = text
+            self.signaling.sendCaption(text: text, interim: true)
         }
         speech.onFinal = { [weak self] text in
             guard let self else { return }
+            guard self.isTransmitting else {
+                self.interimCaption = ""
+                return
+            }
             self.interimCaption = ""
             self.signaling.sendCaption(text: text, interim: false)
             self.pushFinalCaption(
@@ -183,12 +190,8 @@ final class IntercomController: ObservableObject {
             )
             self.selfPeer = selfPeer
             applyRoom(room)
-            syncTransmit()
+            syncTransmit() // 송신 중일 때만 STT 시작
             joined = true
-
-            if !speech.requiresTextFallback {
-                speech.start()
-            }
         } catch {
             errorMessage = error.localizedDescription
             leave()
@@ -291,10 +294,22 @@ final class IntercomController: ObservableObject {
         textCaptionDraft = ""
     }
 
+    private var isTransmitting: Bool {
+        !muted && (handsFree || pttHeld)
+    }
+
     private func syncTransmit() {
-        let live = !muted && (handsFree || pttHeld)
+        let live = isTransmitting
         webrtc.setTransmitEnabled(live)
         webrtc.setLocalMuted(muted)
+        // 송신 중만 STT — 루프백으로 타인 말이 내 자막이 되지 않게
+        if speech.requiresTextFallback { return }
+        if live {
+            speech.start()
+        } else {
+            speech.stop()
+            interimCaption = ""
+        }
     }
 
     private func applyRoom(_ state: RoomState) {

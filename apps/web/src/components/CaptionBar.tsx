@@ -106,7 +106,9 @@ export function CaptionBar({
           </button>
         </div>
       ) : (
-        <p className="mt-2 text-[11px] text-ink-muted">Web Speech API (ko-KR) 임시·확정 자막 사용 중</p>
+        <p className="mt-2 text-[11px] text-ink-muted">
+          PTT·핸즈프리 송신 중에만 음성 자막(ko-KR). 루프백으로 타인 말이 내 자막이 되지 않게 막음
+        </p>
       )}
     </section>
   );

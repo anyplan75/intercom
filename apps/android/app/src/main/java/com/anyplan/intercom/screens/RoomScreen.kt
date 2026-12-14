@@ -155,7 +155,7 @@ fun RoomScreen(controller: IntercomController) {
             }
         }
 
-        MacroBar { controller.sendMacro(it) }
+        MacroBar(role = me.role) { controller.sendMacro(it) }
 
         Column(
             modifier = Modifier
@@ -199,7 +199,7 @@ fun RoomScreen(controller: IntercomController) {
                     SecondaryTextButton("전송") { controller.sendTextCaption() }
                 }
             } else {
-                Text("SpeechRecognizer (ko-KR) 임시·확정 자막", color = InkMuted, fontSize = 11.sp)
+                Text("PTT·핸즈프리 송신 중에만 음성 자막(ko-KR)", color = InkMuted, fontSize = 11.sp)
             }
         }
 

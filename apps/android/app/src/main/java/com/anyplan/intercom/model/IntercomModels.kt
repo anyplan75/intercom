@@ -65,8 +65,28 @@ enum class MacroId(val wire: String, val label: String) {
     TAKE("take", "테이크");
 
     companion object {
+        /** types `MACRO_COMMON` 과 동일 */
+        val COMMON: List<MacroId> = listOf(STANDBY, READY, HOLD, QUIET, CLEAR)
+
         fun fromWire(value: String): MacroId =
             entries.firstOrNull { it.wire == value } ?: STANDBY
+
+        /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 */
+        fun forRole(role: IntercomRole): List<MacroId> = when (role) {
+            IntercomRole.DIRECTOR -> COMMON + listOf(
+                ON_AIR, REHEARSAL, ALL_CALL, GO, CUE_WAIT,
+                ROLLING, CUT, TAKE, RESET, CAMERA, AUDIO,
+            )
+            IntercomRole.SWITCHER -> COMMON + listOf(
+                ON_AIR, ROLLING, CUT, TAKE, GO, CUE_WAIT, RESET, CAMERA,
+            )
+            IntercomRole.CAMERA -> COMMON + listOf(
+                ROLLING, CUT, ANGLE_FIX, COMING, TAKE, CAMERA,
+            )
+            IntercomRole.AUDIO -> COMMON + listOf(
+                LEVEL_CHECK, MIC_CHECK, AUDIO, ON_AIR,
+            )
+        }
     }
 }
 

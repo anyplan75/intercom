@@ -152,7 +152,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         </div>
       </section>
 
-      <MacroBar onSend={sendMacro} />
+      <MacroBar role={self.role} onSend={sendMacro} />
 
       <CaptionBar
         captions={captions}

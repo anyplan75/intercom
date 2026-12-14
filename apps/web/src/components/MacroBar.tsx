@@ -1,15 +1,21 @@
 "use client";
 
-import { MACRO_LABELS, type MacroId } from "@intercom/types";
+import { MACRO_LABELS, macrosForRole, type IntercomRole, type MacroId } from "@intercom/types";
 
-const MACROS = Object.keys(MACRO_LABELS) as MacroId[];
+export function MacroBar({
+  role,
+  onSend,
+}: {
+  role: IntercomRole;
+  onSend: (macroId: MacroId) => void;
+}) {
+  const macros = macrosForRole(role);
 
-export function MacroBar({ onSend }: { onSend: (macroId: MacroId) => void }) {
   return (
     <section className="rounded-2xl border border-ink-line bg-ink-panel/80 p-3">
       <h2 className="mb-2 text-sm font-medium">상용구</h2>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {MACROS.map((id) => (
+        {macros.map((id) => (
           <button
             key={id}
             type="button"
