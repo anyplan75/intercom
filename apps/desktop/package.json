@@ -40,8 +40,7 @@
       }
     ],
     "directories": {
-      "output": "dist",
-      "buildResources": "build"
+      "output": "dist"
     },
     "mac": {
       "target": [
@@ -63,8 +62,8 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "identity": null,
-      "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist",
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "현장 인터컴 음성을 주고받기 위해 마이크가 필요합니다. 음성은 기기 간 WebRTC로만 전달되며 서버에 저장하지 않습니다.",
         "CFBundleDisplayName": "스마트인터컴",
