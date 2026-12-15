@@ -5,14 +5,18 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
   developmentLanguage: ko
+# DEVELOPMENT_TEAM 은 config/Team.xcconfig(로컬, gitignore)에서 읽음.
+# 예제: config/Team.xcconfig.example 을 Team.xcconfig 로 복사.
+configFiles:
+  Debug: config/Team.xcconfig
+  Release: config/Team.xcconfig
 settings:
   base:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-    CURRENT_PROJECT_VERSION: "3"
-    MARKETING_VERSION: "0.1.0"
-    DEVELOPMENT_TEAM: "ZJYZ656BL8"
+    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.1.2"
 packages:
   SocketIO:
     url: https://github.com/socketio/socket.io-client-swift

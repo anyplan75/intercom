@@ -1,8 +1,10 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
+/**
+ * Copyright (c) 2026 Anyplan. All Rights Reserved.
+ */
 import {
   ClientEvents,
-  MACRO_LABELS,
   ServerEvents,
   coerceRoleForFeatures,
   normalizeChannel,
@@ -31,17 +33,22 @@ import {
 } from "./captionMirror";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
+import { verifyJoinToken } from "./joinToken";
+import { KNOWN_MACRO_IDS, macroLabel } from "./presets";
+import { clearRoomInvite } from "./roomInvites";
 import { rooms } from "./rooms";
 import { voiceQueue } from "./voiceQueue";
 
 function afterPeerLeft(roomId: string, participantCount: number): void {
   if (participantCount === 0) {
     captionStore.flushRoom(roomId);
+    // 방 비면 초대 비번도 지움 — 다음 초대자가 새로 정함
+    clearRoomInvite(roomId);
   }
 }
 
 const TALLIES = new Set(["none", "preview", "program"]);
-const MACROS = new Set(Object.keys(MACRO_LABELS));
+const MACROS = KNOWN_MACRO_IDS;
 
 function fail(
   socket: { emit: (e: string, p: unknown) => void },
@@ -94,6 +101,12 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "bad_join", "roomId와 nickname이 필요합니다");
         return;
       }
+      const roomIdNorm = payload.roomId.trim().toUpperCase();
+      const tokenCheck = verifyJoinToken(payload.joinToken, roomIdNorm);
+      if (!tokenCheck.ok) {
+        fail(socket, ack, tokenCheck.code, tokenCheck.message);
+        return;
+      }
       const rawRole = normalizeRole(payload.role);
       const role = rawRole
         ? coerceRoleForFeatures(rawRole, config.features)
@@ -119,7 +132,7 @@ export function attachSignaling(httpServer: HttpServer) {
 
       const result = rooms.join(
         socket.id,
-        payload.roomId.trim().toUpperCase(),
+        roomIdNorm,
         payload.nickname.trim(),
         role,
         channel,
@@ -433,7 +446,7 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "bad_macro", "매크로가 올바르지 않습니다");
         return;
       }
-      const label = MACRO_LABELS[payload.macroId as keyof typeof MACRO_LABELS];
+      const label = macroLabel(payload.macroId);
       const event = {
         fromPeerId: ctx.peer.peerId,
         nickname: ctx.peer.nickname,

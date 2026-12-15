@@ -2,6 +2,7 @@ package com.anyplan.intercom.session
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -10,6 +11,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import com.anyplan.intercom.audio.AudioRouteManager
 import com.anyplan.intercom.audio.IntercomForegroundService
 import com.anyplan.intercom.model.CaptionLine
@@ -18,6 +21,7 @@ import com.anyplan.intercom.model.ChannelId
 import com.anyplan.intercom.model.IceConfigResponse
 import com.anyplan.intercom.model.IceServerConfig
 import com.anyplan.intercom.model.IntercomRole
+import com.anyplan.intercom.model.EntryMode
 import com.anyplan.intercom.model.JoinFormValues
 import com.anyplan.intercom.model.MacroId
 import com.anyplan.intercom.model.RoomParticipant
@@ -35,15 +39,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class IntercomController(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("intercom", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = createSecurePrefs(app)
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
@@ -114,6 +120,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     val speechFallback = speech.requiresTextFallback
 
     private var joinValues: JoinFormValues? = null
+    private var joinToken: String? = null
     private var networkJob: Job? = null
     private var flashJob: Job? = null
 
@@ -121,6 +128,14 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         get() {
             val existing = prefs.getString(KEY_PEER, null)
             if (existing != null) return existing
+            // 구버전 평문 SharedPreferences 마이그레이션
+            val legacy = getApplication<Application>()
+                .getSharedPreferences("intercom", Context.MODE_PRIVATE)
+                .getString(KEY_PEER, null)
+            if (legacy != null) {
+                prefs.edit().putString(KEY_PEER, legacy).apply()
+                return legacy
+            }
             val id = UUID.randomUUID().toString()
             prefs.edit().putString(KEY_PEER, id).apply()
             return id
@@ -152,7 +167,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 IntercomForegroundService.start(getApplication())
                 speech.prepare()
 
-                val ice = fetchIceConfig(values.serverUrl, peerId)
+                val roomId = values.roomId.trim().uppercase()
+                val token = mintJoinToken(
+                    values.serverUrl,
+                    roomId,
+                    values.inviteSecret,
+                    values.entryMode
+                )
+                joinToken = token
+                val ice = fetchIceConfig(values.serverUrl, peerId, token, roomId)
                 webrtc.applyIceConfig(ice)
                 webrtc.prepareLocalAudio()
                 webrtc.setSelf(peerId)
@@ -161,11 +184,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 waitConnected()
 
                 val (self, room) = signaling.join(
-                    roomId = values.roomId.trim().uppercase(),
+                    roomId = roomId,
                     nickname = values.nickname.trim(),
                     role = values.role,
                     channel = values.channel,
-                    peerId = peerId
+                    peerId = peerId,
+                    joinToken = token
                 )
                 _self.value = self
                 applyRoom(room)
@@ -287,27 +311,28 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
         speech.onInterim = { text ->
             // 송신 중만 — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리지 않게
-            if (!isTransmitting()) return@onInterim
-            _interimCaption.value = text
-            signaling.sendCaption(text, interim = true)
+            if (isTransmitting()) {
+                _interimCaption.value = text
+                signaling.sendCaption(text, interim = true)
+            }
         }
         speech.onFinal = { text ->
             if (!isTransmitting()) {
                 _interimCaption.value = ""
-                return@onFinal
-            }
-            _interimCaption.value = ""
-            signaling.sendCaption(text, interim = false)
-            pushFinal(
-                CaptionLine(
-                    id = "${System.currentTimeMillis()}-local",
-                    fromPeerId = _self.value?.peerId ?: "local",
-                    nickname = _self.value?.nickname ?: "나",
-                    text = text,
-                    interim = false,
-                    at = System.currentTimeMillis().toString()
+            } else {
+                _interimCaption.value = ""
+                signaling.sendCaption(text, interim = false)
+                pushFinal(
+                    CaptionLine(
+                        id = "${System.currentTimeMillis()}-local",
+                        fromPeerId = _self.value?.peerId ?: "local",
+                        nickname = _self.value?.nickname ?: "나",
+                        text = text,
+                        interim = false,
+                        at = System.currentTimeMillis().toString()
+                    )
                 )
-            )
+            }
         }
 
         signaling.onRoomState = { applyRoom(it) }
@@ -336,9 +361,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             // 내 자막은 로컬에서 이미 표시 — 서버 에코 중복 방지
             if (line.fromPeerId == _self.value?.peerId) {
                 if (!line.interim) _interimCaption.value = ""
-                return@onCaption
-            }
-            if (line.interim) {
+            } else if (line.interim) {
                 val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
                 _captions.value = without + line
             } else {
@@ -346,18 +369,19 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             }
         }
         signaling.onMacro = { from, nick, label ->
-            if (from == _self.value?.peerId) return@onMacro
-            beep()
-            pushFinal(
-                CaptionLine(
-                    id = "${System.currentTimeMillis()}-macro",
-                    fromPeerId = from,
-                    nickname = nick,
-                    text = "[$label]",
-                    interim = false,
-                    at = System.currentTimeMillis().toString()
+            if (from != _self.value?.peerId) {
+                beep()
+                pushFinal(
+                    CaptionLine(
+                        id = "${System.currentTimeMillis()}-macro",
+                        fromPeerId = from,
+                        nickname = nick,
+                        text = "[$label]",
+                        interim = false,
+                        at = System.currentTimeMillis().toString()
+                    )
                 )
-            )
+            }
         }
         signaling.onCallPing = { from, _ -> flashCall(from) }
         signaling.onOffer = { from, sdp -> webrtc.handleOffer(from, sdp) }
@@ -390,17 +414,26 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private suspend fun rejoin() {
         val values = joinValues ?: return
         try {
+            val roomId = values.roomId.uppercase()
+            val token = mintJoinToken(
+                values.serverUrl,
+                roomId,
+                values.inviteSecret,
+                values.entryMode
+            )
+            joinToken = token
             if (!signaling.isConnected) {
                 signaling.connect(values.serverUrl)
                 waitConnected()
             }
             val channel = _self.value?.channel ?: values.channel
             val (self, room) = signaling.join(
-                roomId = values.roomId.uppercase(),
+                roomId = roomId,
                 nickname = values.nickname,
                 role = values.role,
                 channel = channel,
-                peerId = peerId
+                peerId = peerId,
+                joinToken = token
             )
             _self.value = self
             applyRoom(room)
@@ -484,10 +517,42 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         error("서버 연결 시간 초과")
     }
 
-    private suspend fun fetchIceConfig(serverUrl: String, userId: String): IceConfigResponse =
+    private suspend fun mintJoinToken(
+        serverUrl: String,
+        roomId: String,
+        inviteSecret: String,
+        entryMode: EntryMode
+    ): String = withContext(Dispatchers.IO) {
+        val base = serverUrl.trimEnd('/')
+        val path = if (entryMode == EntryMode.HOST) "host" else "join-token"
+        val url = "$base/api/rooms/${java.net.URLEncoder.encode(roomId, "UTF-8")}/$path"
+        val secret = inviteSecret.trim()
+        if (secret.length < 4) error("초대 비밀번호는 4자 이상이어야 합니다")
+        val payload = JSONObject().put("inviteSecret", secret)
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder().url(url).post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
+                error(obj?.optString("message") ?: "초대 비밀번호를 확인하세요")
+            }
+            obj.optString("token").ifBlank { error("입장 티켓이 비어 있습니다") }
+        }
+    }
+
+    private suspend fun fetchIceConfig(
+        serverUrl: String,
+        userId: String,
+        joinToken: String,
+        roomId: String
+    ): IceConfigResponse =
         withContext(Dispatchers.IO) {
             val base = serverUrl.trimEnd('/')
-            val url = "$base/api/ice-config?userId=${java.net.URLEncoder.encode(userId, "UTF-8")}"
+            val q = java.net.URLEncoder.encode(userId, "UTF-8")
+            val t = java.net.URLEncoder.encode(joinToken, "UTF-8")
+            val r = java.net.URLEncoder.encode(roomId, "UTF-8")
+            val url = "$base/api/ice-config?userId=$q&joinToken=$t&roomId=$r"
             val req = Request.Builder().url(url).get().build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("ICE 설정을 가져오지 못했습니다")
@@ -523,5 +588,23 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val KEY_PEER = "peerId"
+
+        private fun createSecurePrefs(app: Application): SharedPreferences {
+            return runCatching {
+                val masterKey = MasterKey.Builder(app)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                EncryptedSharedPreferences.create(
+                    app,
+                    "intercom_secure",
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }.getOrElse {
+                // 기기 제약 시 평문 폴백 (로그 없이 동작 유지)
+                app.getSharedPreferences("intercom", Context.MODE_PRIVATE)
+            }
+        }
     }
 }

@@ -51,19 +51,13 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     var isTallyTarget: Bool { self == .crew }
     var canSetVoiceAccess: Bool { self == .lead }
 
-    /// types `MACRO_BY_ROLE` 와 동일 — 역할별 핵심만
+    /// 오프라인 최소 폴백 — 서버 `GET /api/presets/macros` 가 권위
     var macros: [MacroId] {
         switch self {
-        case .lead:
-            return [.standby, .on_air, .go, .hold, .cut, .all_call]
-        case .mid:
-            return [.standby, .go, .hold, .quiet]
-        case .team:
-            return [.rolling, .cut, .go, .hold]
-        case .crew:
-            return [.ready, .coming, .hold, .go]
         case .ops, .guest:
             return []
+        default:
+            return [.standby, .go, .hold, .cut]
         }
     }
 
@@ -412,10 +406,27 @@ struct CaptionLine: Identifiable, Hashable {
     let at: String
 }
 
+enum EntryMode: String {
+    case host
+    case join
+}
+
 struct JoinFormValues {
     var serverURL: String
     var roomId: String
     var nickname: String
+    /// host: 초대자가 방 비밀번호 설정 / join: 입장
+    var entryMode: EntryMode = .join
+    /// 초대자·입장자가 입력한 방 초대 비밀번호
+    var inviteSecret: String = ""
     var role: IntercomRole
     var channel: ChannelId
+}
+
+struct JoinTokenResponse: Decodable {
+    let ok: Bool
+    let token: String?
+    let exp: Int?
+    let created: Bool?
+    let message: String?
 }

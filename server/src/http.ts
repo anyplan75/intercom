@@ -1,3 +1,7 @@
+/**
+ * Copyright (c) 2026 Anyplan. All Rights Reserved.
+ * HTTP API — health / ICE / join-token / presets / caption-logs(관리자)
+ */
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
@@ -7,7 +11,16 @@ import { getExternalMirrorInfo } from "./captionMirror";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { buildIceConfig } from "./ice";
+import {
+  tryHostRoom,
+  tryMintJoinToken,
+  verifyAdminOrBuyer,
+  verifyJoinToken,
+} from "./joinToken";
+import { macrosForRolePreset, rolesPreset } from "./presets";
+import { roomInviteExists } from "./roomInvites";
 import { rooms } from "./rooms";
+import { normalizeRole } from "@intercom/types";
 
 const startedAt = Date.now();
 
@@ -22,6 +35,22 @@ function resolveWebOutDir(): string | null {
     if (fs.existsSync(path.join(dir, "index.html"))) return dir;
   }
   return null;
+}
+
+function adminAuthFromReq(req: express.Request): boolean {
+  const h =
+    req.header("authorization") ||
+    req.header("x-admin-token") ||
+    req.header("x-buyer-session");
+  return verifyAdminOrBuyer(h);
+}
+
+function joinTokenFromReq(req: express.Request): string | undefined {
+  const q = typeof req.query.joinToken === "string" ? req.query.joinToken : "";
+  if (q.trim()) return q.trim();
+  const h = req.header("x-join-token") || req.header("authorization");
+  if (!h) return undefined;
+  return h.replace(/^Bearer\s+/i, "").trim() || undefined;
 }
 
 export function createHttpApp() {
@@ -47,11 +76,31 @@ export function createHttpApp() {
     res.json(body);
   });
 
+  /**
+   * ICE 설정 — joinToken 필수(방 티켓).
+   * 관리자 토큰이 있으면 예외적으로 허용(콘솔·점검용).
+   */
   app.get("/api/ice-config", (req, res) => {
+    if (adminAuthFromReq(req)) {
+      const userId =
+        typeof req.query.userId === "string" && req.query.userId.trim()
+          ? req.query.userId.trim().slice(0, 64)
+          : "admin";
+      res.json(buildIceConfig(userId));
+      return;
+    }
+    const token = joinTokenFromReq(req);
+    const roomHint =
+      typeof req.query.roomId === "string" ? req.query.roomId : undefined;
+    const verified = verifyJoinToken(token, roomHint);
+    if (!verified.ok) {
+      res.status(401).json({ ok: false, code: verified.code, message: verified.message });
+      return;
+    }
     const userId =
       typeof req.query.userId === "string" && req.query.userId.trim()
         ? req.query.userId.trim().slice(0, 64)
-        : "intercom";
+        : verified.claims.roomId;
     res.json(buildIceConfig(userId));
   });
 
@@ -65,12 +114,93 @@ export function createHttpApp() {
     res.json(body);
   });
 
-  /** 방 종료 자막 로그 목록 (저장 우선 — 최소 조회) */
-  app.get("/api/caption-logs", (_req, res) => {
+  /**
+   * 초대자(방 만들기): 이 방의 초대 비밀번호를 정함.
+   * 최초면 저장, 이미 있으면 같은 비번일 때만 티켓 재발급.
+   */
+  app.post("/api/rooms/:roomId/host", (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const body = (req.body || {}) as { inviteSecret?: string };
+    const result = tryHostRoom(roomId, body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      created: result.created,
+    });
+  });
+
+  /** 방 초대 설정 여부(비밀번호 값은 노출하지 않음) */
+  app.get("/api/rooms/:roomId/invite-status", (req, res) => {
+    const roomId = String(req.params.roomId || "").trim().toUpperCase();
+    if (!roomId) {
+      res.status(400).json({ ok: false, message: "방 번호가 필요합니다" });
+      return;
+    }
+    res.json({ ok: true, hosted: roomInviteExists(roomId) });
+  });
+
+  /** 입장자: 초대자가 정한 방 비밀번호로 입장 티켓 */
+  app.post("/api/rooms/:roomId/join-token", (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const body = (req.body || {}) as { inviteSecret?: string; buyerSession?: string };
+    const result = tryMintJoinToken(roomId, body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({ ok: true, token: result.token, exp: result.exp });
+  });
+
+  /** 역할별 상용구 (서버 권위) */
+  app.get("/api/presets/macros", (req, res) => {
+    const raw = typeof req.query.role === "string" ? req.query.role : "crew";
+    const role = normalizeRole(raw) || "crew";
+    res.json(macrosForRolePreset(role));
+  });
+
+  /** UI용 역할·채널 라벨 */
+  app.get("/api/presets/roles", (_req, res) => {
+    res.json(rolesPreset());
+  });
+
+  /**
+   * 자막 로그 — 기본 관리자/구매자만.
+   * CAPTION_LOGS_PUBLIC=true 일 때만 공개(Funnel·상용에서는 금지).
+   */
+  app.get("/api/caption-logs", (req, res) => {
+    if (!config.captionLogsPublic && !adminAuthFromReq(req)) {
+      res.status(401).json({
+        ok: false,
+        code: "caption_logs_forbidden",
+        message: "자막 로그는 관리자·구매자만 볼 수 있습니다",
+      });
+      return;
+    }
     res.json({ ok: true, logs: captionStore.list() });
   });
 
   app.get("/api/caption-logs/:id", (req, res) => {
+    if (!config.captionLogsPublic && !adminAuthFromReq(req)) {
+      res.status(401).json({
+        ok: false,
+        code: "caption_logs_forbidden",
+        message: "자막 로그는 관리자·구매자만 볼 수 있습니다",
+      });
+      return;
+    }
     const id = String(req.params.id || "").trim();
     if (!id || id.includes("..") || id.includes("/") || id.includes("\\")) {
       res.status(400).json({ ok: false, message: "잘못된 id" });
@@ -88,12 +218,18 @@ export function createHttpApp() {
   if (webOut) {
     console.log(`[intercom-server] serving web UI from ${webOut}`);
     console.log(`[intercom-server] caption store → ${config.captionStoreDir}`);
+    console.log(
+      `[intercom-server] join auth=${config.joinAuthMode} captionLogsPublic=${config.captionLogsPublic}`,
+    );
     app.use(express.static(webOut, { index: "index.html", fallthrough: true }));
     app.get(/^(?!\/api\/|\/health$|\/socket\.io\/).*/, (_req, res) => {
       res.sendFile(path.join(webOut, "index.html"));
     });
   } else {
     console.log(`[intercom-server] caption store → ${config.captionStoreDir}`);
+    console.log(
+      `[intercom-server] join auth=${config.joinAuthMode} captionLogsPublic=${config.captionLogsPublic}`,
+    );
     app.use((_req, res) => {
       res.status(404).json({ ok: false, message: "not found" });
     });

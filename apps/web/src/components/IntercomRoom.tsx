@@ -62,6 +62,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     setVolume,
     callPeer,
     sendMacro,
+    macros,
     sendTextCaption,
     setTransmitTarget,
     setVoiceAccess,
@@ -323,7 +324,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             showSizeControls={false}
             fillHeight
           />
-          <MacroBar role={self.role} onSend={sendMacro} compact />
+          <MacroBar macros={macros} onSend={sendMacro} compact />
         </>
       )}
 

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   ClientEvents,
-  MACRO_LABELS,
   ServerEvents,
   canEnqueueVoice,
   type CaptionBroadcast,
@@ -13,6 +12,8 @@ import {
   type ConnectionBadge,
   type IceConfigResponse,
   type IntercomRole,
+  type HostRoomResponse,
+  type JoinTokenResponse,
   type MacroBroadcast,
   type MacroId,
   type RoomParticipant,
@@ -31,7 +32,11 @@ import {
   requestMicrophone,
   unlockAudioContext,
 } from "@/lib/audio";
-import { featuresUrl, iceConfigUrl } from "@/lib/signalingUrl";
+import {
+  fetchMacrosPreset,
+  type MacroItem,
+} from "@/lib/presetsCache";
+import { featuresUrl, hostRoomUrl, iceConfigUrl, joinTokenUrl } from "@/lib/signalingUrl";
 import { loadOrCreatePeerId } from "@/lib/peerStorage";
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
 import {
@@ -50,6 +55,13 @@ export interface JoinFormValues {
   serverUrl: string;
   roomId: string;
   nickname: string;
+  /**
+   * host: 초대자가 이 방 비밀번호를 정함(POST /host)
+   * join: 입장자가 초대 비밀번호로 티켓(POST /join-token)
+   */
+  entryMode?: "host" | "join";
+  /** 초대자/입장자가 입력한 방 초대 비밀번호 */
+  inviteSecret?: string;
   role: IntercomRole;
   channel: ChannelId;
   branchPath?: string;
@@ -103,6 +115,8 @@ export interface UseIntercomSessionResult {
   setVolume: (peerId: string, volume: number) => void;
   callPeer: (peerId: string) => void;
   sendMacro: (macroId: MacroId) => void;
+  /** 서버 프리셋(또는 오프라인 폴백) 상용구 */
+  macros: MacroItem[];
   sendTextCaption: (text: string) => void;
   setTransmitTarget: (target: TransmitTarget) => void;
   setVoiceAccess: (targetPeerId: string, access: VoiceAccess) => void;
@@ -137,8 +151,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [playingClipMeta, setPlayingClipMeta] = useState<VoiceClipPlayingBroadcast | null>(
     null,
   );
+  const [macros, setMacros] = useState<MacroItem[]>([]);
 
   const socketRef = useRef<Socket | null>(null);
+  const joinTokenRef = useRef<string | null>(null);
+  const macrosRef = useRef<MacroItem[]>([]);
   const meshRef = useRef<WebRtcMesh | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const meterRef = useRef<LevelMeter | null>(null);
@@ -315,11 +332,48 @@ export function useIntercomSession(): UseIntercomSessionResult {
         meterRef.current = new LevelMeter(ctx);
         meterRef.current.attach(stream);
 
-        const iceRes = await fetch(iceConfigUrl(values.serverUrl, loadOrCreatePeerId()), {
+        const roomIdNorm = values.roomId.trim().toUpperCase();
+        const mode = values.entryMode === "host" ? "host" : "join";
+        if (!values.inviteSecret?.trim() && mode === "host") {
+          throw new Error("초대자가 정할 초대 비밀번호를 입력하세요 (4자 이상)");
+        }
+        const tokenUrl =
+          mode === "host"
+            ? hostRoomUrl(values.serverUrl, roomIdNorm)
+            : joinTokenUrl(values.serverUrl, roomIdNorm);
+        const tokenRes = await fetch(tokenUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            inviteSecret: values.inviteSecret || undefined,
+          }),
           signal: AbortSignal.timeout(12000),
         });
+        const tokenBody = (await tokenRes.json().catch(() => ({}))) as
+          | JoinTokenResponse
+          | HostRoomResponse
+          | { ok?: false; message?: string };
+        if (!tokenRes.ok || !("token" in tokenBody) || !tokenBody.token) {
+          throw new Error(
+            ("message" in tokenBody && tokenBody.message) ||
+              (mode === "host"
+                ? "방을 열지 못했습니다 (초대 비밀번호를 확인하세요)"
+                : "입장 티켓을 받지 못했습니다 (초대 비밀번호를 확인하세요)"),
+          );
+        }
+        joinTokenRef.current = tokenBody.token;
+
+        const peerId = loadOrCreatePeerId();
+        const iceRes = await fetch(
+          iceConfigUrl(values.serverUrl, peerId, tokenBody.token, roomIdNorm),
+          { signal: AbortSignal.timeout(12000) },
+        );
         if (!iceRes.ok) throw new Error("ICE 설정을 가져오지 못했습니다");
         const iceConfig = (await iceRes.json()) as IceConfigResponse;
+
+        const presetMacros = await fetchMacrosPreset(values.serverUrl, values.role);
+        macrosRef.current = presetMacros;
+        setMacros(presetMacros);
 
         let roleTreeEnabled = false;
         try {
@@ -393,7 +447,6 @@ export function useIntercomSession(): UseIntercomSessionResult {
           });
         });
 
-        const peerId = loadOrCreatePeerId();
         const ack = await new Promise<{
           ok: boolean;
           self?: RoomParticipant;
@@ -404,10 +457,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
           socket.emit(
             ClientEvents.roomJoin,
             {
-              roomId: values.roomId.trim().toUpperCase(),
+              roomId: roomIdNorm,
               nickname: values.nickname.trim(),
               role: values.role,
               channel: values.channel,
+              joinToken: joinTokenRef.current!,
               peerId,
               branchPath: values.branchPath,
               parentPeerId: values.parentPeerId,
@@ -440,33 +494,56 @@ export function useIntercomSession(): UseIntercomSessionResult {
         socket.on("reconnect", () => {
           const v = joinValuesRef.current;
           if (!v) return;
-          const timer = setTimeout(() => {
-            setError("재입장 응답 시간 초과");
-          }, 12000);
-          socket.emit(
-            ClientEvents.roomJoin,
-            {
-              roomId: v.roomId.trim().toUpperCase(),
-              nickname: v.nickname.trim(),
-              role: v.role,
-              channel: selfRef.current?.channel || v.channel,
-              peerId: loadOrCreatePeerId(),
-              branchPath: selfRef.current?.branchPath || v.branchPath,
-              parentPeerId: selfRef.current?.parentPeerId || v.parentPeerId,
-            },
-            (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
-              clearTimeout(timer);
-              if (!res?.ok || !res.self || !res.room) return;
-              selfRef.current = res.self;
-              roomRef.current = res.room;
-              setSelf(res.self);
-              setRoom(res.room);
-              mesh.setSelf(res.self);
-              mesh.setRoomMeta(res.room.hostPeerId, res.room.allCallActive);
-              mesh.syncPeers(res.room.participants);
-              applyRemoteAudioGraph();
-            },
-          );
+          void (async () => {
+            try {
+              const rid = v.roomId.trim().toUpperCase();
+              const mode = v.entryMode === "host" ? "host" : "join";
+              const tokenUrl =
+                mode === "host"
+                  ? hostRoomUrl(v.serverUrl, rid)
+                  : joinTokenUrl(v.serverUrl, rid);
+              const tr = await fetch(tokenUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ inviteSecret: v.inviteSecret || undefined }),
+                signal: AbortSignal.timeout(12000),
+              });
+              const tb = (await tr.json()) as JoinTokenResponse | HostRoomResponse;
+              if (!tr.ok || !tb.token) throw new Error("재입장 티켓 실패");
+              joinTokenRef.current = tb.token;
+            } catch {
+              setError("재입장 티켓을 받지 못했습니다");
+              return;
+            }
+            const timer = setTimeout(() => {
+              setError("재입장 응답 시간 초과");
+            }, 12000);
+            socket.emit(
+              ClientEvents.roomJoin,
+              {
+                roomId: v.roomId.trim().toUpperCase(),
+                nickname: v.nickname.trim(),
+                role: v.role,
+                channel: selfRef.current?.channel || v.channel,
+                joinToken: joinTokenRef.current!,
+                peerId: loadOrCreatePeerId(),
+                branchPath: selfRef.current?.branchPath || v.branchPath,
+                parentPeerId: selfRef.current?.parentPeerId || v.parentPeerId,
+              },
+              (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
+                clearTimeout(timer);
+                if (!res?.ok || !res.self || !res.room) return;
+                selfRef.current = res.self;
+                roomRef.current = res.room;
+                setSelf(res.self);
+                setRoom(res.room);
+                mesh.setSelf(res.self);
+                mesh.setRoomMeta(res.room.hostPeerId, res.room.allCallActive);
+                mesh.syncPeers(res.room.participants);
+                applyRemoteAudioGraph();
+              },
+            );
+          })();
         });
 
         socket.on(ServerEvents.roomState, (state: RoomState) => {
@@ -762,12 +839,14 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const sendMacro = useCallback((macroId: MacroId) => {
     socketRef.current?.emit(ClientEvents.macroSend, { macroId });
     void playBeep(720, 90, 0.09);
+    const label =
+      macrosRef.current.find((m) => m.id === macroId)?.label ?? macroId;
     pushFinalCaption({
       id: `${Date.now()}-macro-local`,
       fromPeerId: selfRef.current?.peerId || "local",
       nickname: selfRef.current?.nickname || "나",
       role: selfRef.current?.role || "crew",
-      text: `[${MACRO_LABELS[macroId]}]`,
+      text: `[${label}]`,
       interim: false,
       at: new Date().toISOString(),
       local: true,
@@ -904,6 +983,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     setVolume,
     callPeer,
     sendMacro,
+    macros,
     sendTextCaption,
     setTransmitTarget,
     setVoiceAccess,

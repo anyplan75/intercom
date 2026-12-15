@@ -216,7 +216,9 @@ final class WebRTCManager: NSObject, ObservableObject {
             try await setLocalDescription(pc, answer)
             onNeedAnswer?(peerId, answer.sdp)
         } catch {
+            #if DEBUG
             print("[WebRTC] handleOffer error \(error)")
+            #endif
         }
     }
 
@@ -226,7 +228,9 @@ final class WebRTCManager: NSObject, ObservableObject {
         do {
             try await setRemoteDescription(pc, remote)
         } catch {
+            #if DEBUG
             print("[WebRTC] handleAnswer error \(error)")
+            #endif
         }
     }
 
@@ -246,7 +250,9 @@ final class WebRTCManager: NSObject, ObservableObject {
             try await addIceCandidate(pc, ice)
         } catch {
             if ignoreOffer[peerId] != true {
+                #if DEBUG
                 print("[WebRTC] ice error \(error)")
+                #endif
             }
         }
     }
@@ -294,7 +300,9 @@ final class WebRTCManager: NSObject, ObservableObject {
             try await setLocalDescription(pc, offer)
             onNeedOffer?(peerId, offer.sdp)
         } catch {
+            #if DEBUG
             print("[WebRTC] makeOffer error \(error)")
+            #endif
         }
     }
 

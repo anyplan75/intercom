@@ -38,9 +38,14 @@ DerivedData/
 data/captions/*
 !data/captions/.gitkeep
 
+# 방별 초대 비밀번호 해시 — .gitkeep만 추적
+data/room-invites/*
+!data/room-invites/.gitkeep
+
 # 실행 파일·산출물
 EXE/
 coverage/
 .turbo/
 apps/ios/*.xcworkspace/xcuserdata/
 apps/ios/Intercom.xcodeproj/project.xcworkspace/xcuserdata/
+
