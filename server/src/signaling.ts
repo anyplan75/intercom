@@ -109,7 +109,24 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, tokenCheck.code, tokenCheck.message);
         return;
       }
-      const rawRole = normalizeRole(payload.role);
+      // 상황실: 관리자 발급 링크(via=ops)만. 일반 티켓으로 ops 선택 불가.
+      // 게스트: 제품에서 제거 — 입장 거부.
+      let rawRole = normalizeRole(payload.role);
+      if (tokenCheck.claims.via === "ops") {
+        rawRole = "ops";
+      } else if (rawRole === "ops") {
+        fail(
+          socket,
+          ack,
+          "ops_link_required",
+          "상황실은 관리자가 발급한 링크로만 입장할 수 있습니다",
+        );
+        return;
+      }
+      if (rawRole === "guest") {
+        fail(socket, ack, "guest_disabled", "게스트 역할은 사용하지 않습니다");
+        return;
+      }
       const role = rawRole
         ? coerceRoleForFeatures(rawRole, config.features)
         : null;

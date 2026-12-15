@@ -15,13 +15,18 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .lead: return "총괄"
-        case .mid: return "중간"
+        case .lead: return "총괄감독"
+        case .mid: return "부서감독"
         case .team: return "팀장"
-        case .crew: return "대원"
+        case .crew: return "팀원"
         case .ops: return "상황실"
-        case .guest: return "게스트"
+        case .guest: return "게스트(폐기)"
         }
+    }
+
+    /// 일반 입장 피커 — 게스트·상황실(링크 전용) 제외
+    static var joinPickerCases: [IntercomRole] {
+        [.lead, .mid, .crew]
     }
 
     var badgeColorHex: String {
@@ -65,8 +70,8 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     static func fromWire(_ raw: String) -> IntercomRole {
         switch raw {
         case "lead", "director", "switcher", "commander": return .lead
-        case "mid", "supervisor", "audio", "video", "lighting": return .mid
-        case "team", "floor": return .team
+        case "mid", "supervisor", "audio", "video", "lighting", "floor", "stage": return .mid
+        case "team": return .team
         case "crew", "camera", "member": return .crew
         case "ops", "situation": return .ops
         case "guest", "observer": return .guest
@@ -90,7 +95,7 @@ enum ChannelId: String, Codable, CaseIterable, Identifiable {
         case .VIDEO: return "영상"
         case .AUDIO: return "음향"
         case .LIGHT: return "조명"
-        case .FLOOR: return "진행"
+        case .FLOOR: return "무대"
         }
     }
 

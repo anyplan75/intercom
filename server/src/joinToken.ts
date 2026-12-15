@@ -4,6 +4,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "./config";
+import { mintOpsLink, verifyOpsLink } from "./opsLinks";
 import {
   hostSetOrVerifyInvite,
   roomInviteExists,
@@ -14,8 +15,8 @@ import {
 export interface JoinTokenClaims {
   roomId: string;
   exp: number;
-  /** invite | buyer | host */
-  via: "invite" | "buyer" | "host";
+  /** invite | buyer | host | ops(상황실 링크) */
+  via: "invite" | "buyer" | "host" | "ops";
 }
 
 function signingKey(): string {
@@ -97,6 +98,8 @@ export function verifyJoinToken(
 export type MintJoinTokenBody = {
   inviteSecret?: string;
   buyerSession?: string;
+  /** 관리자가 발급한 상황실 링크 토큰 */
+  opsToken?: string;
 };
 
 export type HostRoomBody = {
@@ -142,6 +145,29 @@ export function tryMintJoinToken(
   const rid = roomId.trim().toUpperCase();
   if (!rid || rid.length > 32) {
     return { ok: false, status: 400, code: "bad_room", message: "방 번호가 올바르지 않습니다" };
+  }
+
+  /** 상황실 링크 — 관리자가 정한 토큰만 */
+  const opsToken = (body.opsToken || "").trim();
+  if (opsToken) {
+    if (!config.features.situationRoom) {
+      return {
+        ok: false,
+        status: 403,
+        code: "feature_locked",
+        message: "상황실은 이 계약에서 사용할 수 없습니다",
+      };
+    }
+    if (!verifyOpsLink(rid, opsToken)) {
+      return {
+        ok: false,
+        status: 401,
+        code: "bad_ops_link",
+        message: "상황실 링크가 올바르지 않거나 만료되었습니다",
+      };
+    }
+    const minted = mintJoinToken(rid, "ops");
+    return { ok: true, ...minted };
   }
 
   const buyer = (body.buyerSession || "").trim();
@@ -205,4 +231,68 @@ export function verifyAdminOrBuyer(
     return true;
   }
   return false;
+}
+
+export type IssueOpsLinkBody = {
+  /** 관리자 Bearer와 별도로, 방 초대 비밀번호로도 발급 가능 */
+  inviteSecret?: string;
+  adminToken?: string;
+};
+
+/**
+ * 상황실 링크 발급 — 관리자 토큰 또는 해당 방 초대 비밀번호.
+ * 방이 아직 host 되지 않았으면 거부.
+ */
+export function tryIssueOpsLink(
+  roomId: string,
+  body: IssueOpsLinkBody,
+  adminHeader?: string | null,
+):
+  | { ok: true; opsToken: string; exp: number; query: string }
+  | { ok: false; status: number; code: string; message: string } {
+  const rid = roomId.trim().toUpperCase();
+  if (!rid || rid.length > 32) {
+    return { ok: false, status: 400, code: "bad_room", message: "방 번호가 올바르지 않습니다" };
+  }
+  if (!config.features.situationRoom) {
+    return {
+      ok: false,
+      status: 403,
+      code: "feature_locked",
+      message: "상황실은 개별계약(enterprise)에서만 사용할 수 있습니다",
+    };
+  }
+  if (!roomInviteExists(rid) && config.joinAuthMode !== "open") {
+    return {
+      ok: false,
+      status: 404,
+      code: "room_not_hosted",
+      message: "아직 열린 방이 아닙니다. 초대자가 먼저 방을 만들어 주세요",
+    };
+  }
+
+  const headerOk = verifyAdminOrBuyer(adminHeader);
+  const bodyAdmin = (body.adminToken || "").trim();
+  const bodyAdminOk =
+    Boolean(bodyAdmin) &&
+    ((config.adminToken && safeEqualStr(bodyAdmin, config.adminToken)) ||
+      (config.buyerSessionToken &&
+        safeEqualStr(bodyAdmin, config.buyerSessionToken)));
+  const invite = (body.inviteSecret || "").trim();
+  const inviteOk =
+    config.joinAuthMode === "open" ||
+    (Boolean(invite) && verifyRoomInvite(rid, invite)) ||
+    (Boolean(invite) && verifyGlobalInviteFallback(invite));
+
+  if (!headerOk && !bodyAdminOk && !inviteOk) {
+    return {
+      ok: false,
+      status: 401,
+      code: "ops_link_forbidden",
+      message: "상황실 링크는 관리자 또는 방 초대 비밀번호로만 발급할 수 있습니다",
+    };
+  }
+
+  const minted = mintOpsLink(rid);
+  return { ok: true, ...minted };
 }

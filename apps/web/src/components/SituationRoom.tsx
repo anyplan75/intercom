@@ -103,7 +103,7 @@ export function SituationRoom({
           label="역할 전체"
           onClick={() => setRoleFilter("all")}
         />
-        {ROLE_ORDER.map((r) => (
+        {ROLE_ORDER.filter((r) => r !== "guest").map((r) => (
           <FilterChip
             key={r}
             active={roleFilter === r}

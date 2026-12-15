@@ -103,7 +103,7 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
           <p className="truncate text-sm font-semibold">
             {self.nickname} · {ROLE_LABELS[self.role]}
             {self.branchPath ? ` · ${self.branchPath}` : ""}
-            {self.role === "guest" || self.role === "ops"
+            {self.role === "ops"
               ? self.voiceAccess === "voice"
                 ? " · 음성+자막"
                 : " · 자막만"

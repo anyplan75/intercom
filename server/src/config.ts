@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import {
-  featureFlagsForTier,
+  featureFlagsFor,
   parseContractTier,
+  parseSiteProfile,
   type IntercomFeatureFlags,
 } from "@intercom/types";
 
@@ -44,26 +45,47 @@ function resolveRoomInviteStoreDir(): string {
   return path.resolve(__dirname, "../../data/room-invites");
 }
 
+function resolveOpsLinkStoreDir(): string {
+  if (process.env.OPS_LINK_STORE_DIR?.trim()) {
+    return path.resolve(process.env.OPS_LINK_STORE_DIR.trim());
+  }
+  return path.resolve(__dirname, "../../data/ops-links");
+}
+
 function resolveFeatures(): IntercomFeatureFlags {
   const tier = parseContractTier(process.env.INTERCOM_TIER);
-  const base = featureFlagsForTier(tier);
+  const profile = parseSiteProfile(process.env.INTERCOM_PROFILE);
+  const base = featureFlagsFor(tier, profile);
   // 개별 플래그로 덮어쓰기 가능 (다른 프로젝트 콘솔 연계 전제)
+  // event 프로필은 골격 — env로 강제 켜도 경고만 하고 잠금 유지
   const roleTreeEnv = process.env.INTERCOM_FEATURE_ROLE_TREE?.trim().toLowerCase();
   const opsEnv = process.env.INTERCOM_FEATURE_SITUATION_ROOM?.trim().toLowerCase();
+  let roleTree =
+    roleTreeEnv === "1" || roleTreeEnv === "true"
+      ? true
+      : roleTreeEnv === "0" || roleTreeEnv === "false"
+        ? false
+        : base.roleTree;
+  let situationRoom =
+    opsEnv === "1" || opsEnv === "true"
+      ? true
+      : opsEnv === "0" || opsEnv === "false"
+        ? false
+        : base.situationRoom;
+  if (profile === "event") {
+    if (roleTree || situationRoom) {
+      console.warn(
+        "[intercom-server] INTERCOM_PROFILE=event 골격 — roleTree/situationRoom 을 잠급니다. 행사용 풀 구현 전입니다.",
+      );
+    }
+    roleTree = false;
+    situationRoom = false;
+  }
   return {
     ...base,
-    roleTree:
-      roleTreeEnv === "1" || roleTreeEnv === "true"
-        ? true
-        : roleTreeEnv === "0" || roleTreeEnv === "false"
-          ? false
-          : base.roleTree,
-    situationRoom:
-      opsEnv === "1" || opsEnv === "true"
-        ? true
-        : opsEnv === "0" || opsEnv === "false"
-          ? false
-          : base.situationRoom,
+    profile,
+    roleTree,
+    situationRoom,
     capacity: base.capacity,
   };
 }
@@ -144,6 +166,10 @@ export const config = {
   joinAuthMode,
   /** 방별 초대 해시 저장 폴더 */
   roomInviteStoreDir: resolveRoomInviteStoreDir(),
+  /** 상황실(ops) 링크 토큰 저장 폴더 */
+  opsLinkStoreDir: resolveOpsLinkStoreDir(),
+  /** 상황실 링크 TTL(초). 기본 12시간 */
+  opsLinkTtlSec: Number(process.env.OPS_LINK_TTL_SECONDS || 43200),
   /**
    * 개발용 전역 폴백 비밀번호 (상용 금지).
    * JOIN_ALLOW_GLOBAL_INVITE=1 일 때만 join-token 에 허용.

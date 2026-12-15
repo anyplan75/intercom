@@ -86,7 +86,9 @@ export function ParticipantDrawer({
 
                 {!isSelf ? (
                   <div className="space-y-2">
-                    {canSetVoiceAccess && !isCrewRole(p.role) && onVoiceAccess ? (
+                    {canSetVoiceAccess &&
+                    p.role === "ops" &&
+                    onVoiceAccess ? (
                       <div className="flex gap-1">
                         <button
                           type="button"

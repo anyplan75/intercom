@@ -71,6 +71,11 @@ export function inviteStatusUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/invite-status`;
 }
 
+/** 상황실 링크 발급 (관리자·초대 비밀번호) */
+export function opsLinkUrl(serverUrl: string, roomId: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/ops-link`;
+}
+
 export function presetsMacrosUrl(serverUrl: string, role: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/presets/macros?role=${encodeURIComponent(role)}`;
 }

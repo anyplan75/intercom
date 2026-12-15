@@ -280,7 +280,7 @@ private fun RoleDropdown(
             colors = colors
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            IntercomRole.entries.forEach { item ->
+            IntercomRole.joinPickerEntries.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },
                     onClick = {

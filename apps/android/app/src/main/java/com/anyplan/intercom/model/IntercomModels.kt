@@ -3,12 +3,12 @@ package com.anyplan.intercom.model
 /** `@intercom/types` / `server/src/types.ts` / iOS 와 동일한 계약 */
 
 enum class IntercomRole(val wire: String, val label: String, val colorHex: Long) {
-    LEAD("lead", "총괄", 0xFFE23B3B),
-    MID("mid", "중간", 0xFFF59E0B),
+    LEAD("lead", "총괄감독", 0xFFE23B3B),
+    MID("mid", "부서감독", 0xFFF59E0B),
     TEAM("team", "팀장", 0xFF22C55E),
-    CREW("crew", "대원", 0xFF3D8BFF),
+    CREW("crew", "팀원", 0xFF3D8BFF),
     OPS("ops", "상황실", 0xFFA78BFA),
-    GUEST("guest", "게스트", 0xFF94A3B8);
+    GUEST("guest", "게스트(폐기)", 0xFF94A3B8);
 
     val defaultChannel: ChannelId
         get() = ChannelId.ALL
@@ -22,10 +22,13 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
     val canSetVoiceAccess: Boolean get() = this == LEAD
 
     companion object {
+        /** 일반 입장 피커 — 게스트·상황실(링크 전용) 제외 */
+        val joinPickerEntries: List<IntercomRole> = listOf(LEAD, MID, CREW)
+
         fun fromWire(value: String): IntercomRole = when (value) {
             "lead", "director", "switcher", "commander" -> LEAD
-            "mid", "supervisor", "audio", "video", "lighting" -> MID
-            "team", "floor" -> TEAM
+            "mid", "supervisor", "audio", "video", "lighting", "floor", "stage" -> MID
+            "team" -> TEAM
             "crew", "camera", "member" -> CREW
             "ops", "situation" -> OPS
             "guest", "observer" -> GUEST
@@ -49,7 +52,7 @@ enum class ChannelId(val wire: String, val label: String) {
     VIDEO("VIDEO", "영상"),
     AUDIO("AUDIO", "음향"),
     LIGHT("LIGHT", "조명"),
-    FLOOR("FLOOR", "진행");
+    FLOOR("FLOOR", "무대");
 
     companion object {
         fun fromWire(value: String): ChannelId = when (value) {

@@ -136,7 +136,11 @@ function assignBranch(
 
   if (role === "mid") {
     if (countRole(room, "mid", exceptPeerId) >= cap.mid) {
-      return { ok: false, code: "capacity", message: `중간은 최대 ${cap.mid}명입니다` };
+      return {
+        ok: false,
+        code: "capacity",
+        message: `부서감독은 최대 ${cap.mid}명(음향·영상·조명·무대)입니다`,
+      };
     }
     const used = occupiedPaths(room, "mid", "", exceptPeerId);
     let slot = Number(preferredPath.split(".")[0] || 0);
@@ -150,10 +154,10 @@ function assignBranch(
       }
     }
     if (!slot) {
-      return { ok: false, code: "capacity", message: "중간 슬롯이 가득 찼습니다" };
+      return { ok: false, code: "capacity", message: "부서감독 슬롯이 가득 찼습니다" };
     }
     const midChannel =
-      CHANNEL_BY_MID_SLOT[slot as 1 | 2 | 3] || channel || "ALL";
+      CHANNEL_BY_MID_SLOT[slot as 1 | 2 | 3 | 4] || channel || "ALL";
     return {
       ok: true,
       branchPath: String(slot),
@@ -170,7 +174,7 @@ function assignBranch(
       return {
         ok: false,
         code: "bad_parent",
-        message: "팀장은 중간(부모)을 지정해야 합니다",
+        message: "팀장은 부서감독(부모)을 지정해야 합니다",
       };
     }
     const midPath = parent.branchPath;
@@ -211,36 +215,44 @@ function assignBranch(
   }
 
   if (role === "crew") {
+    const preferredParent =
+      (preferredParentId && room.peers.get(preferredParentId)) || undefined;
+    // 공연용: 팀원 → 부서감독(mid) 직속. 레거시: 팀장(team) 아래
     const parent =
-      (preferredParentId && room.peers.get(preferredParentId)) ||
-      findTeamForPath(room, preferredPath);
-    if (!parent || parent.role !== "team") {
+      preferredParent &&
+      (preferredParent.role === "mid" || preferredParent.role === "team")
+        ? preferredParent
+        : findTeamForPath(room, preferredPath) ||
+          findMidForPath(room, preferredPath);
+    if (!parent || (parent.role !== "mid" && parent.role !== "team")) {
       return {
         ok: false,
         code: "bad_parent",
-        message: "대원은 팀장(부모)을 지정해야 합니다",
+        message: "팀원은 부서감독(또는 레거시 팀장)을 지정해야 합니다",
       };
     }
-    const teamPath = parent.branchPath;
+    const parentPath = parent.branchPath;
+    const depth = parent.role === "mid" ? 1 : 2;
+    const crewCap = parent.role === "mid" ? cap.crewPerMid : cap.crewPerTeam;
     const taken = new Set<number>();
     for (const p of room.peers.values()) {
       if (exceptPeerId && p.peerId === exceptPeerId) continue;
       if (p.role !== "crew") continue;
-      if (!p.branchPath.startsWith(`${teamPath}.`)) continue;
-      const n = Number(p.branchPath.split(".")[2]);
+      if (!p.branchPath.startsWith(`${parentPath}.`)) continue;
+      const n = Number(p.branchPath.split(".")[depth]);
       if (n > 0) taken.add(n);
     }
-    if (taken.size >= cap.crewPerTeam) {
+    if (taken.size >= crewCap) {
       return {
         ok: false,
         code: "capacity",
-        message: `이 팀장 아래 대원은 최대 ${cap.crewPerTeam}명입니다`,
+        message: `이 감독 아래 팀원은 최대 ${crewCap}명입니다`,
       };
     }
-    let crewSlot = Number(preferredPath.split(".")[2] || 0);
-    if (!(crewSlot >= 1 && crewSlot <= cap.crewPerTeam) || taken.has(crewSlot)) {
+    let crewSlot = Number(preferredPath.split(".")[depth] || 0);
+    if (!(crewSlot >= 1 && crewSlot <= crewCap) || taken.has(crewSlot)) {
       crewSlot = 0;
-      for (let i = 1; i <= cap.crewPerTeam; i += 1) {
+      for (let i = 1; i <= crewCap; i += 1) {
         if (!taken.has(i)) {
           crewSlot = i;
           break;
@@ -248,11 +260,11 @@ function assignBranch(
       }
     }
     if (!crewSlot) {
-      return { ok: false, code: "capacity", message: "대원 슬롯이 가득 찼습니다" };
+      return { ok: false, code: "capacity", message: "팀원 슬롯이 가득 찼습니다" };
     }
     return {
       ok: true,
-      branchPath: `${teamPath}.${pad2(crewSlot)}`,
+      branchPath: `${parentPath}.${pad2(crewSlot)}`,
       parentPeerId: parent.peerId,
       channel: parent.channel,
     };

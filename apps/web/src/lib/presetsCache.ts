@@ -76,9 +76,13 @@ export async function fetchFeaturesCached(
     const body = (await res.json()) as FeaturesResponse;
     const flags: IntercomFeatureFlags = {
       tier: body.tier,
+      profile: body.profile || "performance",
       roleTree: body.roleTree,
       situationRoom: body.situationRoom,
-      capacity: body.capacity,
+      capacity: {
+        ...body.capacity,
+        crewPerMid: body.capacity?.crewPerMid ?? 0,
+      },
     };
     writeCache(FEATURES_KEY, flags);
     return flags;

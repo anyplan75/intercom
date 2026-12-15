@@ -42,6 +42,10 @@ data/captions/*
 data/room-invites/*
 !data/room-invites/.gitkeep
 
+# 상황실(ops) 링크 토큰 해시 — .gitkeep만 추적
+data/ops-links/*
+!data/ops-links/.gitkeep
+
 # 실행 파일·산출물
 EXE/
 coverage/

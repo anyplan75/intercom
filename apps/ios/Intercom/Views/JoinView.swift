@@ -53,7 +53,7 @@ struct JoinView: View {
                     HStack(spacing: 12) {
                         labeled("역할 그룹") {
                             Picker("역할 그룹", selection: $role) {
-                                ForEach(IntercomRole.allCases) { item in
+                                ForEach(IntercomRole.joinPickerCases) { item in
                                     Text(item.label).tag(item)
                                 }
                             }

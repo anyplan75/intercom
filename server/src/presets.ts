@@ -7,6 +7,7 @@ import {
   MACRO_BY_ROLE,
   MACRO_LABELS,
   ROLE_LABELS,
+  performanceJoinOptions,
   type ChannelId,
   type IntercomRole,
   type MacroId,
@@ -30,8 +31,10 @@ export interface RolesPresetResponse {
   channels: { id: ChannelId; label: string }[];
   /** UI 힌트 — 정원 숫자는 서버 rooms.ts 가 강제 */
   tier: typeof config.features.tier;
+  profile: typeof config.features.profile;
   roleTree: boolean;
   situationRoom: boolean;
+  joinOptions: ReturnType<typeof performanceJoinOptions>;
 }
 
 const ROLE_IDS = Object.keys(ROLE_LABELS) as IntercomRole[];
@@ -51,7 +54,9 @@ export function macrosForRolePreset(role: IntercomRole): MacrosPresetResponse {
 
 export function rolesPreset(): RolesPresetResponse {
   const roles = ROLE_IDS.filter((id) => {
-    if (id === "ops" && !config.features.situationRoom) return false;
+    if (id === "guest") return false;
+    if (id === "ops") return false; // 상황실은 링크 입장만 — 프리셋 목록에서 제외
+    if (id === "team" && config.features.profile === "performance") return false;
     if (
       (id === "mid" || id === "team") &&
       !config.features.roleTree
@@ -66,8 +71,10 @@ export function rolesPreset(): RolesPresetResponse {
     roles,
     channels: CHANNEL_IDS.map((id) => ({ id, label: CHANNEL_LABELS[id] })),
     tier: config.features.tier,
+    profile: config.features.profile,
     roleTree: config.features.roleTree,
     situationRoom: config.features.situationRoom,
+    joinOptions: performanceJoinOptions(config.features),
   };
 }
 

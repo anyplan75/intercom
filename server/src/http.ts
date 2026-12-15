@@ -13,6 +13,7 @@ import { config } from "./config";
 import { buildIceConfig } from "./ice";
 import {
   tryHostRoom,
+  tryIssueOpsLink,
   tryMintJoinToken,
   verifyAdminOrBuyer,
   verifyJoinToken,
@@ -153,10 +154,14 @@ export function createHttpApp() {
     res.json({ ok: true, hosted: roomInviteExists(roomId) });
   });
 
-  /** 입장자: 초대자가 정한 방 비밀번호로 입장 티켓 */
+  /** 입장자: 초대 비밀번호 또는 상황실(ops) 링크로 입장 티켓 */
   app.post("/api/rooms/:roomId/join-token", (req, res) => {
     const roomId = String(req.params.roomId || "");
-    const body = (req.body || {}) as { inviteSecret?: string; buyerSession?: string };
+    const body = (req.body || {}) as {
+      inviteSecret?: string;
+      buyerSession?: string;
+      opsToken?: string;
+    };
     const result = tryMintJoinToken(roomId, body);
     if (!result.ok) {
       res.status(result.status).json({
@@ -167,6 +172,30 @@ export function createHttpApp() {
       return;
     }
     res.json({ ok: true, token: result.token, exp: result.exp });
+  });
+
+  /**
+   * 상황실 링크 발급 — 관리자 또는 방 초대 비밀번호.
+   * 감독/운영이 이 링크만 열면 ops로 입장. 일반 역할 선택으로는 ops 불가.
+   */
+  app.post("/api/rooms/:roomId/ops-link", (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const body = (req.body || {}) as { inviteSecret?: string; adminToken?: string };
+    const result = tryIssueOpsLink(roomId, body, req.header("authorization") || req.header("x-admin-token"));
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      opsToken: result.opsToken,
+      exp: result.exp,
+      query: result.query,
+    });
   });
 
   /** 역할별 상용구 (서버 권위) */
