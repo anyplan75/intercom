@@ -1,0 +1,64 @@
+name: Intercom
+options:
+  bundleIdPrefix: com.anyplan
+  deploymentTarget:
+    iOS: "16.0"
+    macOS: "13.0"
+  createIntermediateGroups: true
+  developmentLanguage: ko
+# DEVELOPMENT_TEAM 은 config/Team.xcconfig(로컬, gitignore)에서 읽음.
+# 예제: config/Team.xcconfig.example 을 Team.xcconfig 로 복사.
+configFiles:
+  Debug: config/Team.xcconfig
+  Release: config/Team.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "0.1.3"
+packages:
+  SocketIO:
+    url: https://github.com/socketio/socket.io-client-swift
+    from: 16.1.0
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    from: 137.0.0
+targets:
+  Intercom:
+    type: application
+    platform: iOS
+    sources:
+      - path: Intercom
+        excludes:
+          - "**/*.md"
+          - "Info.plist"
+          - "**/*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anyplan.intercom
+        INFOPLIST_FILE: Intercom/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Intercom/Intercom.entitlements
+        # 맥 TF = Catalyst. Designed-for-iPhone 과 같은 bundle 충돌 방지.
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: false
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+    dependencies:
+      - package: SocketIO
+        product: SocketIO
+      - package: WebRTC
+        product: WebRTC
+    scheme:
+      testTargets: []
