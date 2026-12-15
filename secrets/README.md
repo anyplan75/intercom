@@ -5,7 +5,8 @@
 
 ## 넣을 수 있는 것 (이름만)
 
-1. TURN 공유 비밀(`TURN_SECRET`에 대응하는 값) — 실제 값은 `.env`에 두고 여기엔 백업 파일만
+1. TURN 공유 비밀(`TURN_SECRET`) — 실제 값은 루트 `.env`에만. coturn은 `docker compose --profile turn` / `scripts/turn-up.sh`
 2. 나중에 TLS 인증서·배포 키가 생기면 이 폴더에만 둡니다
 
-루트 `.env.example`을 복사해 `.env`를 만들고 값을 채운 뒤, `.env`는 절대 커밋하지 마세요.
+루트 `.env.example`을 복사해 `.env`를 만들고 값을 채운 뒤, `.env`는 절대 커밋하지 마세요.  
+관련 경로: `.env`, `docker-compose.yml`, `docker/coturn/entrypoint.sh`, `scripts/turn-up.sh`

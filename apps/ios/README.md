@@ -34,8 +34,8 @@ Xcode가 프로젝트를 열면 자동으로 해석합니다.
 
 1. 맥미니에서 시그널링 서버 실행: `cd /Users/anyplan/Dev/intercom && npm run dev:server`
 2. Xcode 타깃 Signing & Capabilities에서 Team 선택
-3. 실기기는 서버 URL을 맥미니 LAN IP(`http://<ip>:3100`)로 입력
-4. 시뮬레이터는 `http://127.0.0.1:3100` 가능
+3. 서버 URL은 UI에 기본 노출하지 않습니다. Debug는 `127.0.0.1:3100`, 배포는 `config/Team.xcconfig`의 `INTERCOM_SIGNALING_URL`. 필요할 때만 입장 화면 「고급 설정」
+4. 실기기 LAN 테스트는 고급 설정에 `http://<맥미니-IP>:3100` (평소엔 빌드 설정 권장)
 
 ## 빌드 (CLI)
 

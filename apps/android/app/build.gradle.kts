@@ -16,6 +16,16 @@ android {
         versionName = "0.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        // local.properties / -Pintercom.signaling.url (UI 비노출). 소스 하드코딩 금지.
+        val localProps = java.util.Properties()
+        val localFile = rootProject.file("local.properties")
+        if (localFile.exists()) localFile.inputStream().use { localProps.load(it) }
+        val signalingUrl = (
+            (project.findProperty("intercom.signaling.url") as? String)
+                ?: localProps.getProperty("intercom.signaling.url")
+                ?: ""
+        ).trim().trimEnd('/')
+        buildConfigField("String", "SIGNALING_URL", "\"${signalingUrl.replace("\"", "\\\"")}\"")
     }
 
     buildTypes {
@@ -45,6 +55,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

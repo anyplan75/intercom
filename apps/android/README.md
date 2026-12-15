@@ -15,9 +15,11 @@ Kotlin · Jetpack Compose · Android 8.0+(API 26).
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 cd /Users/anyplan/Dev/intercom/apps/android
-# local.properties 의 sdk.dir 확인
+# local.properties: sdk.dir + (배포) intercom.signaling.url
 ./gradlew :app:assembleDebug
 ```
+
+입장 화면은 방 번호·초대 비번 중심입니다. 서버 URL은 BuildConfig(`intercom.signaling.url`) 또는 Debug `127.0.0.1:3100`, 수동은 「고급 설정」만.
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 

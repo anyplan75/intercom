@@ -2,6 +2,7 @@ package com.anyplan.intercom.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,10 +30,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.Modifier
+import com.anyplan.intercom.BuildConfig
 import com.anyplan.intercom.model.ChannelId
 import com.anyplan.intercom.model.EntryMode
 import com.anyplan.intercom.model.IntercomRole
@@ -53,7 +55,8 @@ fun JoinScreen(controller: IntercomController) {
     val error by controller.error.collectAsState()
     val pendingRoom by controller.pendingRoom.collectAsState()
 
-    var serverUrl by remember { mutableStateOf("http://127.0.0.1:3100") }
+    var serverUrl by remember { mutableStateOf(defaultSignalingUrl()) }
+    var showAdvanced by remember { mutableStateOf(false) }
     var roomId by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
     var entryMode by remember { mutableStateOf(EntryMode.JOIN) }
@@ -91,7 +94,7 @@ fun JoinScreen(controller: IntercomController) {
         Text("스마트인터컴", color = InkText, fontSize = 30.sp)
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            "방 번호·역할 그룹·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.",
+            "방 번호와 초대 비밀번호로 입장합니다. 서버 주소는 빌드 설정·자동을 씁니다.",
             color = InkMuted,
             fontSize = 14.sp
         )
@@ -106,14 +109,6 @@ fun JoinScreen(controller: IntercomController) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("서버 URL") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = fieldColors,
-                singleLine = true
-            )
             OutlinedTextField(
                 value = roomId,
                 onValueChange = { roomId = it.uppercase() },
@@ -178,6 +173,32 @@ fun JoinScreen(controller: IntercomController) {
                 )
             }
 
+            Text(
+                if (showAdvanced) "고급 설정 숨기기" else "고급 설정 (서버 URL)",
+                color = InkMuted,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clickable { showAdvanced = !showAdvanced }
+                    .padding(vertical = 4.dp)
+            )
+            if (showAdvanced) {
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("시그널링 URL (보통 비움)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors,
+                    singleLine = true
+                )
+            }
+            if (serverUrl.isBlank()) {
+                Text(
+                    "서버 주소가 없습니다. 고급 설정에서 URL을 넣거나 local.properties 에 intercom.signaling.url 을 넣으세요.",
+                    color = InkDanger.copy(alpha = 0.9f),
+                    fontSize = 12.sp
+                )
+            }
+
             if (!error.isNullOrBlank()) {
                 Text(
                     error.orEmpty(),
@@ -230,6 +251,13 @@ fun JoinScreen(controller: IntercomController) {
             }
         }
     }
+}
+
+/** BuildConfig(배포) → debug 로컬 폴백. Funnel/LAN IP 소스 하드코딩 금지. */
+private fun defaultSignalingUrl(): String {
+    val fromBuild = BuildConfig.SIGNALING_URL.trim().trimEnd('/')
+    if (fromBuild.isNotEmpty()) return fromBuild
+    return if (BuildConfig.DEBUG) "http://127.0.0.1:3100" else ""
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

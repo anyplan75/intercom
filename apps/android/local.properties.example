@@ -1,2 +1,4 @@
 ## Android SDK 경로 예시 (이 파일을 local.properties 로 복사)
 sdk.dir=/opt/homebrew/share/android-commandlinetools
+## 배포용 시그널링 기본 URL (UI에 안 보임). 예: https://your-funnel-host.example
+# intercom.signaling.url=

@@ -23,6 +23,13 @@ npm run build
 확인: `GET /health`, `POST /api/rooms/:roomId/host`(초대자), `POST .../join-token`(입장자), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
 - iOS: `cd apps/ios && xcodegen generate && open Intercom.xcodeproj` (상세 `apps/ios/README.md`)
 - Android: JDK17 + `ANDROID_HOME` 설정 후 `cd apps/android && ./gradlew :app:assembleDebug` (상세 `apps/android/README.md`)
+- TURN(선택): `.env`에 `TURN_*` 채운 뒤 `bash scripts/turn-up.sh` (`docker compose --profile turn`)
+
+## 네트워크·주소 (짧게)
+
+- **내부 LAN**: 같은 Wi-Fi면 시그널링 자동 감지, 음성은 STUN/host로 대개 충분.
+- **외부**: Funnel(HTTPS 시그널링) + coturn TURN(3478 음성 중계).
+- **주소 비노출**: UI 기본은 방 번호+초대 비번만. Funnel/LAN URL은 빌드 env·고급 설정만.
 
 ## 꼭 지킬 것
 

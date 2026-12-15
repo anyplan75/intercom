@@ -94,11 +94,25 @@ function resolveJoinAuthMode(): "invite" | "open" {
 
 const isProd = process.env.NODE_ENV === "production";
 const corsOrigin = splitCsv(process.env.CORS_ORIGIN);
+const joinAuthMode = resolveJoinAuthMode();
 
 if (isProd && corsOrigin.length === 0) {
   console.warn(
-    "[intercom-server] production 에서 CORS_ORIGIN 이 비어 있습니다. 상용에서는 화이트리스트를 넣으세요.",
+    "[intercom-server] production 에서 CORS_ORIGIN 이 비어 있습니다. 교차 출처 요청을 거부합니다. 화이트리스트를 넣으세요.",
   );
+}
+
+/** invite·production 에서는 자막 로그 공개를 강제 차단 (Funnel 노출 방지) */
+function resolveCaptionLogsPublic(): boolean {
+  const raw = (process.env.CAPTION_LOGS_PUBLIC || "").trim().toLowerCase();
+  const wantsPublic = raw === "1" || raw === "true";
+  if (wantsPublic && (isProd || joinAuthMode === "invite")) {
+    console.warn(
+      "[intercom-server] CAPTION_LOGS_PUBLIC=true 무시 — invite/production 에서는 자막 로그를 공개하지 않습니다.",
+    );
+    return false;
+  }
+  return wantsPublic;
 }
 
 export const config = {
@@ -127,7 +141,7 @@ export const config = {
   /** 입장 티켓 HMAC 키 */
   joinTokenSecret: resolveJoinTokenSecret(),
   joinTokenTtlSec: Number(process.env.JOIN_TOKEN_TTL_SECONDS || 300),
-  joinAuthMode: resolveJoinAuthMode(),
+  joinAuthMode,
   /** 방별 초대 해시 저장 폴더 */
   roomInviteStoreDir: resolveRoomInviteStoreDir(),
   /**
@@ -144,10 +158,7 @@ export const config = {
   buyerSessionToken: (process.env.BUYER_SESSION_TOKEN || "").trim(),
   /**
    * 자막 로그 공개 여부. 기본 false(관리자만).
-   * Funnel 공개면 절대 true 로 두지 말 것.
+   * invite·production 에서는 CAPTION_LOGS_PUBLIC 을 무시하고 항상 false.
    */
-  captionLogsPublic: (() => {
-    const v = (process.env.CAPTION_LOGS_PUBLIC || "").trim().toLowerCase();
-    return v === "1" || v === "true";
-  })(),
+  captionLogsPublic: resolveCaptionLogsPublic(),
 };

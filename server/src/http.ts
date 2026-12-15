@@ -59,7 +59,12 @@ export function createHttpApp() {
   const corsOptions: cors.CorsOptions =
     config.corsOrigin.length > 0
       ? { origin: config.corsOrigin, credentials: true }
-      : { origin: true };
+      : config.nodeEnv === "production"
+        ? {
+            // 상용·Funnel: 화이트리스트 없으면 교차 출처 거부 (같은 출처 정적 서빙은 CORS 불필요)
+            origin: false,
+          }
+        : { origin: true };
 
   app.use(cors(corsOptions));
   app.use(express.json({ limit: "32kb" }));
