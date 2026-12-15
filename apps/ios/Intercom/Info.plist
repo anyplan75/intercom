@@ -24,6 +24,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Catalyst / Apple Silicon Mac 최소 버전 (ASC·TestFlight Mac) -->
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<!-- Mac App Store / TestFlight 필수 카테고리 -->
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>

@@ -46,6 +46,12 @@ xcodegen generate
 xcodebuild -scheme Intercom -destination 'generic/platform=iOS Simulator' -configuration Debug build CODE_SIGNING_ALLOWED=NO
 ```
 
+## Mac (Catalyst · TestFlight)
+
+- 같은 `Intercom` 타깃에 Mac Catalyst가 켜져 있습니다(`SUPPORTS_MACCATALYST`).
+- 아카이브: `-destination 'generic/platform=macOS,variant=Mac Catalyst'` → export `.pkg` → `altool --type macos`.
+- Electron 맥 DMG는 TestFlight에 올리지 않습니다. TF는 Apple 네이티브(Catalyst)만.
+
 ## 주요 파일
 
 - `Services/AudioSessionManager.swift` — playAndRecord / voiceChat / BT·스피커 / IdleTimer / NWPathMonitor
