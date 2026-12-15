@@ -1,0 +1,56 @@
+# 의존성·빌드
+node_modules/
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# 비밀·환경
+.env
+.env.local
+.env.*.local
+server/.env
+secrets/*
+!secrets/.gitkeep
+!secrets/README.md
+apps/android/local.properties
+apps/android/.gradle/
+apps/android/**/build/
+*.apk
+*.aab
+
+# 로그·OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE·도구
+.idea/
+.vscode/
+*.swp
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# 자막 저장 (방 종료 시 서버가 씀) — .gitkeep만 추적
+data/captions/*
+!data/captions/.gitkeep
+
+# 방별 초대 비밀번호 해시 — .gitkeep만 추적
+data/room-invites/*
+!data/room-invites/.gitkeep
+
+# 상황실(ops) 링크 토큰 해시 — .gitkeep만 추적
+data/ops-links/*
+!data/ops-links/.gitkeep
+
+# 실행 파일·산출물
+EXE/
+apps/desktop/dist/
+coverage/
+.turbo/
+apps/ios/*.xcworkspace/xcuserdata/
+apps/ios/Intercom.xcodeproj/project.xcworkspace/xcuserdata/
+

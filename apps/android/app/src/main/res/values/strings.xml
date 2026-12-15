@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">스마트인터컴</string>
+    <string name="fg_channel_name">인터컴 통화</string>
+    <string name="fg_channel_desc">현장 음성 인터컴이 백그라운드에서도 유지됩니다.</string>
+    <string name="fg_title">스마트인터컴 통화 중</string>
+    <string name="fg_text">마이크가 활성화되어 있습니다.</string>
+</resources>
