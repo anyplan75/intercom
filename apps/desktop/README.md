@@ -1,0 +1,48 @@
+# 스마트인터컴 — 데스크톱 (Electron)
+
+구매자·총괄·상황실·감독용 **맥·윈도우 콘솔**입니다.  
+웹 클라이언트(`apps/web`)를 Electron으로 감쌉니다. 초대·공연 역할 트리·상황실 UI는 웹과 **동일**합니다.
+
+## 시그널링 URL
+
+- UI 기본은 **숨김** (방 번호 + 초대 비번만).
+- 수동 URL은 웹과 같이 **「고급 설정」** 에서만.
+- 앱 기본 시작 주소는 Funnel(시그널링+웹 같은 출처)입니다 → `default-config.json`의 `startUrl`.
+- 덮어쓰기:
+  - 환경변수 `INTERCOM_DESKTOP_URL`
+  - 사용자 설정 `~/Library/Application Support/스마트인터컴/desktop-config.json` (맥) 의 `startUrl`
+  - 실행 인자 `--local` 또는 `INTERCOM_DESKTOP_LOCAL=1` → 번들 `web-out` 로컬 서버 (LAN·오프라인 UI). 이 경우 CORS 때문에 Funnel API는 막힐 수 있으니, **같은 LAN의 시그널링(:3100)** 을 고급 설정에 넣거나 Funnel `startUrl`을 쓰세요.
+
+## 개발 실행
+
+저장소 루트에서:
+
+```bash
+npm install
+npm run build:web          # apps/web/out (번들용)
+npm run dev:desktop        # Electron (기본 Funnel URL)
+npm run dev:desktop:local  # 번들 out 로컬 서버
+```
+
+## 빌드
+
+```bash
+# 맥 (이 Mac에서 검증)
+npm run dist:desktop:mac
+# 산출: apps/desktop/dist/스마트인터컴-맥-0.1.0-arm64.dmg
+# 복사 관례: EXE/맥/
+
+# 윈도우 (맥에서 크로스빌드 — wine 없으면 nsis 실패할 수 있음)
+npm run dist:desktop:win
+# 실패 시 dir만: npm run dist:desktop:win:dir
+# 산출: apps/desktop/dist/스마트인터컴-윈도우-0.1.0-x64.exe (또는 unpacked)
+# 복사 관례: EXE/윈도우/
+```
+
+Windows 서명·설치본이 이 Mac에서 안 되면 `scripts/package-desktop.sh`와 이 README만으로 윈도우 PC에서 같은 명령을 돌리면 됩니다.
+
+## Drive 업로드 관례
+
+부모 폴더 `1JUNCxC--9LVJhE8vFO2GQiey77wCACGN` 아래에  
+`스마트인터컴-맥-0.1.0` / `스마트인터컴-윈도우-0.1.0` 폴더를 만들고 산출물을 넣습니다.  
+용량이 크면 `part_000` 분할 + `JOIN` README(안드로이드와 동일 관례).

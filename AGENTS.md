@@ -1,7 +1,7 @@
 # 스마트인터컴 (intercom) — 에이전트 안내
 
 현장용 WebRTC 음성 인터컴 모노레포입니다.
-`types/` + `server/` + `apps/web`(Next.js) + `apps/ios`(SwiftUI) + `apps/android`(Kotlin Compose).
+`types/` + `server/` + `apps/web`(Next.js) + `apps/ios`(SwiftUI) + `apps/android`(Kotlin Compose) + `apps/desktop`(Electron 맥·윈도우).
 
 ## 먼저 읽을 것
 
@@ -23,6 +23,7 @@ npm run build
 확인: `GET /health`, `POST /api/rooms/:roomId/host`(초대자), `POST .../join-token`(입장자), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
 - iOS: `cd apps/ios && xcodegen generate && open Intercom.xcodeproj` (상세 `apps/ios/README.md`)
 - Android: JDK17 + `ANDROID_HOME` 설정 후 `cd apps/android && ./gradlew :app:assembleDebug` (상세 `apps/android/README.md`)
+- 데스크톱: `npm run dist:desktop:mac` / `npm run dist:desktop:win` (상세 `apps/desktop/README.md`, 산출 `EXE/맥`·`EXE/윈도우`)
 - TURN(선택): `.env`에 `TURN_*` 채운 뒤 `bash scripts/turn-up.sh` (`docker compose --profile turn`)
 
 ## 네트워크·주소 (짧게)
@@ -35,7 +36,7 @@ npm run build
 
 - `.env`·`secrets/` 실값을 커밋하지 않습니다. `apps/android/local.properties`도 커밋하지 않습니다.
 - 소켓 이벤트·페이로드는 `@intercom/types`(= `types/src/index.ts`, `server/src/types.ts` 재수출)와 웹·iOS·Android가 **100% 동일**해야 합니다.
-- 클라이언트는 `apps/web` · `apps/ios` · `apps/android`입니다.
+- 클라이언트는 `apps/web` · `apps/ios` · `apps/android` · `apps/desktop`(웹 셸)입니다.
 - 다른 프로젝트 Firebase·n8n 경로를 건드리지 않습니다. 새 자료·자동화에는 `[인터컴]_` 말머리.
 - `dist/`·`.next/`·`EXE/`·`node_modules/`·`*.apk`는 커밋하지 않습니다.
 - 전역 앱 보호·서버 분리·배포 보안은 `.cursor/rules/app-protection.mdc`(Grok Build Master Rules)를 절대 규칙으로 따른다.

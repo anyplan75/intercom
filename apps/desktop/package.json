@@ -1,0 +1,107 @@
+{
+  "name": "@intercom/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "스마트인터컴 데스크톱 콘솔 (Electron — 웹 클라이언트 셸)",
+  "author": "Anyplan",
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron .",
+    "dev:local": "electron . --local",
+    "pack:mac": "electron-builder --mac --dir",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --publish never",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:win:dir": "electron-builder --win --x64 --dir --publish never",
+    "typecheck": "node -e \"require('fs').accessSync('main.js')\""
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "com.anyplan.intercom",
+    "productName": "Intercom",
+    "electronVersion": "35.7.5",
+    "copyright": "Copyright © 2026 Anyplan. All Rights Reserved.",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "default-config.json",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/out",
+        "to": "web-out",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "스마트인터컴-맥-${version}-${arch}.${ext}",
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "현장 인터컴 음성을 주고받기 위해 마이크가 필요합니다. 음성은 기기 간 WebRTC로만 전달되며 서버에 저장하지 않습니다.",
+        "CFBundleDisplayName": "스마트인터컴",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "executableName": "Intercom"
+    },
+    "win": {
+      "executableName": "Intercom",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "스마트인터컴-윈도우-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "스마트인터컴",
+      "artifactName": "스마트인터컴-윈도우-${version}-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "스마트인터컴-윈도우-${version}-${arch}-portable.${ext}"
+    }
+  },
+  "license": "UNLICENSED"
+}
