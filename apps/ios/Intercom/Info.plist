@@ -24,6 +24,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>영상 통화·WebRTC 연결을 위해 카메라 권한이 필요할 수 있습니다. 이 앱은 기본적으로 음성 인터컴만 사용합니다.</string>
 	<key>NSMicrophoneUsageDescription</key>
