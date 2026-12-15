@@ -66,7 +66,9 @@ export function attachSignaling(httpServer: HttpServer) {
     cors:
       config.corsOrigin.length > 0
         ? { origin: config.corsOrigin, credentials: true }
-        : { origin: true },
+        : config.nodeEnv === "production"
+          ? { origin: false }
+          : { origin: true },
     // 짧은 음성 클립(base64) 허용
     maxHttpBufferSize: 2e6,
   });

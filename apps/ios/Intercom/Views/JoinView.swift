@@ -3,6 +3,7 @@ import SwiftUI
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
+    @State private var showAdvanced = false
     @State private var roomId: String = ""
     @State private var nickname: String = ""
     @State private var entryMode: EntryMode = .join
@@ -21,13 +22,12 @@ struct JoinView: View {
                     Text("스마트인터컴")
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
-                    Text("방 번호·역할 그룹·채널을 고르고 입장하면 마이크와 소리가 바로 준비됩니다.")
+                    Text("방 번호와 초대 비밀번호로 입장합니다. 서버 주소는 자동·빌드 설정을 씁니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
 
                 card {
-                    field("서버 URL", text: $serverURL, prompt: "http://192.168.0.10:3100")
                     field("방 번호", text: $roomId, prompt: "ABCD")
                         .textInputAutocapitalization(.characters)
                         .onChange(of: roomId) { newValue in
@@ -72,6 +72,28 @@ struct JoinView: View {
                             .pickerStyle(.menu)
                             .tint(IntercomTheme.text)
                         }
+                    }
+
+                    Button {
+                        showAdvanced.toggle()
+                    } label: {
+                        Text(showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)")
+                            .font(.caption)
+                            .foregroundStyle(IntercomTheme.muted)
+                    }
+                    .buttonStyle(.plain)
+
+                    if showAdvanced {
+                        field("시그널링 URL", text: $serverURL, prompt: "빌드 설정·자동 (수동만)")
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                    }
+
+                    if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("서버 주소가 없습니다. 고급 설정에서 URL을 넣거나 빌드에 INTERCOM_SIGNALING_URL을 넣으세요.")
+                            .font(.caption2)
+                            .foregroundStyle(Color.orange.opacity(0.9))
                     }
 
                     if let error = controller.errorMessage {
@@ -184,8 +206,18 @@ struct JoinView: View {
         )
     }
 
+    /// 빌드 Info.plist `INTERCOM_SIGNALING_URL` 만 사용. 소스에 Funnel/LAN IP 하드코딩 금지.
     private static func defaultServerURL() -> String {
-        // 시뮬레이터/실기기: 같은 맥미니 호스트를 기본으로. 현장에서는 폼에서 수정.
-        "http://127.0.0.1:3100"
+        if let fromPlist = Bundle.main.object(forInfoDictionaryKey: "INTERCOM_SIGNALING_URL") as? String {
+            let trimmed = fromPlist.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.hasPrefix("$(") {
+                return trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            }
+        }
+        #if DEBUG
+        return "http://127.0.0.1:3100"
+        #else
+        return ""
+        #endif
     }
 }

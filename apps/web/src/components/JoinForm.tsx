@@ -2,6 +2,7 @@
 
 /**
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
+ * 입장 UI — 방 번호·초대 비번 중심. LAN/Funnel 주소는 기본 비노출.
  */
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -29,6 +30,7 @@ export function JoinForm({
   onJoin: (values: JoinFormValues) => void;
 }) {
   const [serverUrl, setServerUrl] = useState(defaultSignalingUrl);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [roomId, setRoomId] = useState(initialRoom);
   const [nickname, setNickname] = useState("");
   const [entryMode, setEntryMode] = useState<"host" | "join">("join");
@@ -123,13 +125,18 @@ export function JoinForm({
         <p className="text-sm uppercase tracking-[0.2em] text-ink-muted">Smart Intercom</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-text">스마트인터컴</h1>
         <p className="mt-2 text-sm text-ink-muted">
-          초대자가 방 비밀번호를 정하고, 입장자는 그 비밀번호로 들어갑니다.
+          방 번호와 초대 비밀번호만으로 들어갑니다. 서버 주소는 자동으로 맞춥니다.
         </p>
         {featuresNote ? (
           <p className="mt-2 text-xs text-ink-muted">{featuresNote}</p>
         ) : null}
         {hostedNote ? (
           <p className="mt-2 text-xs text-ink-muted">{hostedNote}</p>
+        ) : null}
+        {!serverUrl.trim() ? (
+          <p className="mt-2 text-xs text-amber-200/90">
+            서버 주소를 아직 모릅니다. 아래 「고급 설정」에서 시그널링 URL을 넣으세요.
+          </p>
         ) : null}
       </div>
 
@@ -180,18 +187,7 @@ export function JoinForm({
         </fieldset>
 
         <label className="block space-y-1.5">
-          <span className="text-xs text-ink-muted">서버 URL</span>
-          <input
-            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="https://시그널링-서버-주소"
-            autoComplete="off"
-          />
-        </label>
-
-        <label className="block space-y-1.5">
-          <span className="text-xs text-ink-muted">방 번호 (roomId)</span>
+          <span className="text-xs text-ink-muted">방 번호</span>
           <input
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 uppercase tracking-widest outline-none ring-ink-accent focus:ring-2"
             value={roomId}
@@ -276,6 +272,31 @@ export function JoinForm({
             />
           </label>
         ) : null}
+
+        <div className="border-t border-ink-line pt-3">
+          <button
+            type="button"
+            className="text-xs text-ink-muted underline-offset-2 hover:text-ink-text hover:underline"
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            {showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)"}
+          </button>
+          {showAdvanced ? (
+            <label className="mt-3 block space-y-1.5">
+              <span className="text-xs text-ink-muted">
+                시그널링 URL (보통 비움 · 빌드 env·자동 감지 사용)
+              </span>
+              <input
+                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="비우면 자동"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+          ) : null}
+        </div>
 
         {error ? (
           <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
