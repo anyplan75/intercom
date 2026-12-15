@@ -12,11 +12,13 @@ import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { buildIceConfig } from "./ice";
 import {
+  tryHostRoom,
   tryMintJoinToken,
   verifyAdminOrBuyer,
   verifyJoinToken,
 } from "./joinToken";
 import { macrosForRolePreset, rolesPreset } from "./presets";
+import { roomInviteExists } from "./roomInvites";
 import { rooms } from "./rooms";
 import { normalizeRole } from "@intercom/types";
 
@@ -112,7 +114,41 @@ export function createHttpApp() {
     res.json(body);
   });
 
-  /** 입장 티켓 발급 */
+  /**
+   * 초대자(방 만들기): 이 방의 초대 비밀번호를 정함.
+   * 최초면 저장, 이미 있으면 같은 비번일 때만 티켓 재발급.
+   */
+  app.post("/api/rooms/:roomId/host", (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const body = (req.body || {}) as { inviteSecret?: string };
+    const result = tryHostRoom(roomId, body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      created: result.created,
+    });
+  });
+
+  /** 방 초대 설정 여부(비밀번호 값은 노출하지 않음) */
+  app.get("/api/rooms/:roomId/invite-status", (req, res) => {
+    const roomId = String(req.params.roomId || "").trim().toUpperCase();
+    if (!roomId) {
+      res.status(400).json({ ok: false, message: "방 번호가 필요합니다" });
+      return;
+    }
+    res.json({ ok: true, hosted: roomInviteExists(roomId) });
+  });
+
+  /** 입장자: 초대자가 정한 방 비밀번호로 입장 티켓 */
   app.post("/api/rooms/:roomId/join-token", (req, res) => {
     const roomId = String(req.params.roomId || "");
     const body = (req.body || {}) as { inviteSecret?: string; buyerSession?: string };

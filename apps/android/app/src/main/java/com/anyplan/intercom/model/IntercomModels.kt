@@ -212,11 +212,15 @@ data class CaptionLine(
     val at: String
 )
 
+enum class EntryMode { HOST, JOIN }
+
 data class JoinFormValues(
     val serverUrl: String,
     val roomId: String,
     val nickname: String,
-    /** 현장 공유 초대 비밀번호 (서버 ROOM_INVITE_SECRET) */
+    /** HOST: 초대자가 방 비밀번호 설정 / JOIN: 입장 */
+    val entryMode: EntryMode = EntryMode.JOIN,
+    /** 초대자·입장자가 입력한 방 초대 비밀번호 */
     val inviteSecret: String = "",
     val role: IntercomRole,
     val channel: ChannelId

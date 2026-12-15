@@ -5,6 +5,7 @@ struct JoinView: View {
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var roomId: String = ""
     @State private var nickname: String = ""
+    @State private var entryMode: EntryMode = .join
     @State private var inviteSecret: String = ""
     @State private var role: IntercomRole = .crew
     @State private var channel: ChannelId = .VIDEO
@@ -32,7 +33,17 @@ struct JoinView: View {
                         .onChange(of: roomId) { newValue in
                             roomId = newValue.uppercased()
                         }
-                    SecureField("초대 비밀번호", text: $inviteSecret)
+                    Picker("입장 방식", selection: $entryMode) {
+                        Text("방 만들기(초대자)").tag(EntryMode.host)
+                        Text("입장").tag(EntryMode.join)
+                    }
+                    .pickerStyle(.segmented)
+                    SecureField(
+                        entryMode == .host
+                            ? "초대 비밀번호(이 방에서 쓸 비번)"
+                            : "초대 비밀번호(초대자에게 받은 비번)",
+                        text: $inviteSecret
+                    )
                         .textFieldStyle(.plain)
                         .padding(12)
                         .background(IntercomTheme.bg)
@@ -81,6 +92,7 @@ struct JoinView: View {
                                         .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                                     roomId: roomId,
                                     nickname: nickname,
+                                    entryMode: entryMode,
                                     inviteSecret: inviteSecret,
                                     role: role,
                                     channel: channel
@@ -122,6 +134,7 @@ struct JoinView: View {
             && !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !roomId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
     }
 
     private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {

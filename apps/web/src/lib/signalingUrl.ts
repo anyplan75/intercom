@@ -54,6 +54,15 @@ export function joinTokenUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/join-token`;
 }
 
+/** 초대자: 방 초대 비밀번호 설정 + 티켓 */
+export function hostRoomUrl(serverUrl: string, roomId: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/host`;
+}
+
+export function inviteStatusUrl(serverUrl: string, roomId: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/invite-status`;
+}
+
 export function presetsMacrosUrl(serverUrl: string, role: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/presets/macros?role=${encodeURIComponent(role)}`;
 }

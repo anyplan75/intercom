@@ -406,11 +406,18 @@ struct CaptionLine: Identifiable, Hashable {
     let at: String
 }
 
+enum EntryMode: String {
+    case host
+    case join
+}
+
 struct JoinFormValues {
     var serverURL: String
     var roomId: String
     var nickname: String
-    /// 현장 공유 초대 비밀번호 (서버 ROOM_INVITE_SECRET)
+    /// host: 초대자가 방 비밀번호 설정 / join: 입장
+    var entryMode: EntryMode = .join
+    /// 초대자·입장자가 입력한 방 초대 비밀번호
     var inviteSecret: String = ""
     var role: IntercomRole
     var channel: ChannelId
@@ -420,5 +427,6 @@ struct JoinTokenResponse: Decodable {
     let ok: Bool
     let token: String?
     let exp: Int?
+    let created: Bool?
     let message: String?
 }

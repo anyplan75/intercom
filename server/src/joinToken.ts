@@ -2,14 +2,20 @@
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
  * 입장 티켓(join-token) 발급·검증 — 비밀값은 env에서만 읽음.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "./config";
+import {
+  hostSetOrVerifyInvite,
+  roomInviteExists,
+  verifyGlobalInviteFallback,
+  verifyRoomInvite,
+} from "./roomInvites";
 
 export interface JoinTokenClaims {
   roomId: string;
   exp: number;
-  /** invite | buyer */
-  via: "invite" | "buyer";
+  /** invite | buyer | host */
+  via: "invite" | "buyer" | "host";
 }
 
 function signingKey(): string {
@@ -93,10 +99,41 @@ export type MintJoinTokenBody = {
   buyerSession?: string;
 };
 
+export type HostRoomBody = {
+  inviteSecret?: string;
+};
+
 /**
- * 초대 비밀 또는 구매자 세션으로 티켓 발급.
- * - invite: ROOM_INVITE_SECRET 와 일치 (또는 JOIN_AUTH_MODE=open)
- * - buyer: ADMIN_TOKEN / BUYER_SESSION_TOKEN 과 일치
+ * 초대자: 방 초대 비밀번호를 정하거나(최초) 같은 비번으로 재입장 티켓.
+ */
+export function tryHostRoom(
+  roomId: string,
+  body: HostRoomBody,
+):
+  | { ok: true; token: string; exp: number; created: boolean }
+  | { ok: false; status: number; code: string; message: string } {
+  const rid = roomId.trim().toUpperCase();
+  if (!rid || rid.length > 32) {
+    return { ok: false, status: 400, code: "bad_room", message: "방 번호가 올바르지 않습니다" };
+  }
+  if (config.joinAuthMode === "open") {
+    const minted = mintJoinToken(rid, "host");
+    return { ok: true, ...minted, created: false };
+  }
+  const result = hostSetOrVerifyInvite(rid, body.inviteSecret || "");
+  if (!result.ok) {
+    const status = result.code === "bad_invite" ? 401 : 400;
+    return { ok: false, status, code: result.code, message: result.message };
+  }
+  const minted = mintJoinToken(rid, "host");
+  return { ok: true, ...minted, created: result.created };
+}
+
+/**
+ * 입장자: 초대자가 정한 방 비밀번호로 티켓 발급.
+ * - open: 비번 없이 발급
+ * - invite: 방별 해시 검증 (없으면 초대자가 먼저 host 해야 함)
+ * - 개발 폴백만: JOIN_ALLOW_GLOBAL_INVITE=1 + ROOM_INVITE_SECRET
  */
 export function tryMintJoinToken(
   roomId: string,
@@ -133,19 +170,26 @@ export function tryMintJoinToken(
     return { ok: true, ...minted };
   }
 
-  if (!config.roomInviteSecret) {
-    return {
-      ok: false,
-      status: 503,
-      code: "invite_not_configured",
-      message: "서버에 ROOM_INVITE_SECRET 이 없습니다. 관리자에게 문의하세요",
-    };
+  if (roomInviteExists(rid)) {
+    if (!invite || !verifyRoomInvite(rid, invite)) {
+      return { ok: false, status: 401, code: "bad_invite", message: "초대 비밀번호가 올바르지 않습니다" };
+    }
+    const minted = mintJoinToken(rid, "invite");
+    return { ok: true, ...minted };
   }
-  if (!invite || !safeEqualStr(invite, config.roomInviteSecret)) {
-    return { ok: false, status: 401, code: "bad_invite", message: "초대 비밀번호가 올바르지 않습니다" };
+
+  // 방이 아직 없음 — 개발용 전역 폴백만 허용
+  if (verifyGlobalInviteFallback(invite)) {
+    const minted = mintJoinToken(rid, "invite");
+    return { ok: true, ...minted };
   }
-  const minted = mintJoinToken(rid, "invite");
-  return { ok: true, ...minted };
+
+  return {
+    ok: false,
+    status: 404,
+    code: "room_not_hosted",
+    message: "아직 열린 방이 아닙니다. 초대자가 먼저 「방 만들기」로 초대 비밀번호를 정해 주세요",
+  };
 }
 
 /** 관리자/구매자 토큰 헤더 검증 (자막 로그 등) */
@@ -161,14 +205,4 @@ export function verifyAdminOrBuyer(
     return true;
   }
   return false;
-}
-
-/** 부팅 시 서명 키 부족하면 임시 키 (재시작 시 기존 티켓 무효) */
-export function ensureJoinTokenSecretBoot(): string {
-  if (config.joinTokenSecret) return config.joinTokenSecret;
-  const ephemeral = randomBytes(32).toString("hex");
-  console.warn(
-    "[intercom-server] JOIN_TOKEN_SECRET 미설정 — 부팅마다 바뀌는 임시 키를 씁니다. 상용에서는 반드시 설정하세요.",
-  );
-  return ephemeral;
 }

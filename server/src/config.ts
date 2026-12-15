@@ -37,6 +37,13 @@ function resolveCaptionStoreDir(): string {
   return path.resolve(__dirname, "../../data/captions");
 }
 
+function resolveRoomInviteStoreDir(): string {
+  if (process.env.ROOM_INVITE_STORE_DIR?.trim()) {
+    return path.resolve(process.env.ROOM_INVITE_STORE_DIR.trim());
+  }
+  return path.resolve(__dirname, "../../data/room-invites");
+}
+
 function resolveFeatures(): IntercomFeatureFlags {
   const tier = parseContractTier(process.env.INTERCOM_TIER);
   const base = featureFlagsForTier(tier);
@@ -81,14 +88,8 @@ function resolveJoinAuthMode(): "invite" | "open" {
   const raw = (process.env.JOIN_AUTH_MODE || "").trim().toLowerCase();
   if (raw === "open") return "open";
   if (raw === "invite") return "invite";
-  // 기본: 초대 비밀이 있으면 invite, 없으면 open(개발 편의) + 경고
-  if ((process.env.ROOM_INVITE_SECRET || "").trim()) return "invite";
-  if (process.env.NODE_ENV === "production") {
-    console.warn(
-      "[intercom-server] production 인데 ROOM_INVITE_SECRET/JOIN_AUTH_MODE 미설정 — join을 open으로 둡니다. 즉시 설정하세요.",
-    );
-  }
-  return "open";
+  // 기본 invite — 초대자가 방별 비밀번호를 정함
+  return "invite";
 }
 
 const isProd = process.env.NODE_ENV === "production";
@@ -127,7 +128,17 @@ export const config = {
   joinTokenSecret: resolveJoinTokenSecret(),
   joinTokenTtlSec: Number(process.env.JOIN_TOKEN_TTL_SECONDS || 300),
   joinAuthMode: resolveJoinAuthMode(),
+  /** 방별 초대 해시 저장 폴더 */
+  roomInviteStoreDir: resolveRoomInviteStoreDir(),
+  /**
+   * 개발용 전역 폴백 비밀번호 (상용 금지).
+   * JOIN_ALLOW_GLOBAL_INVITE=1 일 때만 join-token 에 허용.
+   */
   roomInviteSecret: (process.env.ROOM_INVITE_SECRET || "").trim(),
+  allowGlobalInviteFallback: (() => {
+    const v = (process.env.JOIN_ALLOW_GLOBAL_INVITE || "").trim().toLowerCase();
+    return v === "1" || v === "true";
+  })(),
   /** 자막 로그·구매자 콘솔 */
   adminToken: (process.env.ADMIN_TOKEN || "").trim(),
   buyerSessionToken: (process.env.BUYER_SESSION_TOKEN || "").trim(),

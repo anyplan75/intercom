@@ -21,6 +21,7 @@ import com.anyplan.intercom.model.ChannelId
 import com.anyplan.intercom.model.IceConfigResponse
 import com.anyplan.intercom.model.IceServerConfig
 import com.anyplan.intercom.model.IntercomRole
+import com.anyplan.intercom.model.EntryMode
 import com.anyplan.intercom.model.JoinFormValues
 import com.anyplan.intercom.model.MacroId
 import com.anyplan.intercom.model.RoomParticipant
@@ -167,7 +168,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 speech.prepare()
 
                 val roomId = values.roomId.trim().uppercase()
-                val token = mintJoinToken(values.serverUrl, roomId, values.inviteSecret)
+                val token = mintJoinToken(
+                    values.serverUrl,
+                    roomId,
+                    values.inviteSecret,
+                    values.entryMode
+                )
                 joinToken = token
                 val ice = fetchIceConfig(values.serverUrl, peerId, token, roomId)
                 webrtc.applyIceConfig(ice)
@@ -409,7 +415,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         val values = joinValues ?: return
         try {
             val roomId = values.roomId.uppercase()
-            val token = mintJoinToken(values.serverUrl, roomId, values.inviteSecret)
+            val token = mintJoinToken(
+                values.serverUrl,
+                roomId,
+                values.inviteSecret,
+                values.entryMode
+            )
             joinToken = token
             if (!signaling.isConnected) {
                 signaling.connect(values.serverUrl)
@@ -509,13 +520,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private suspend fun mintJoinToken(
         serverUrl: String,
         roomId: String,
-        inviteSecret: String
+        inviteSecret: String,
+        entryMode: EntryMode
     ): String = withContext(Dispatchers.IO) {
         val base = serverUrl.trimEnd('/')
-        val url = "$base/api/rooms/${java.net.URLEncoder.encode(roomId, "UTF-8")}/join-token"
-        val payload = JSONObject()
+        val path = if (entryMode == EntryMode.HOST) "host" else "join-token"
+        val url = "$base/api/rooms/${java.net.URLEncoder.encode(roomId, "UTF-8")}/$path"
         val secret = inviteSecret.trim()
-        if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
+        if (secret.length < 4) error("초대 비밀번호는 4자 이상이어야 합니다")
+        val payload = JSONObject().put("inviteSecret", secret)
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
         http.newCall(req).execute().use { resp ->

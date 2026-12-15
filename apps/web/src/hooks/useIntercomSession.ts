@@ -12,6 +12,7 @@ import {
   type ConnectionBadge,
   type IceConfigResponse,
   type IntercomRole,
+  type HostRoomResponse,
   type JoinTokenResponse,
   type MacroBroadcast,
   type MacroId,
@@ -35,7 +36,7 @@ import {
   fetchMacrosPreset,
   type MacroItem,
 } from "@/lib/presetsCache";
-import { featuresUrl, iceConfigUrl, joinTokenUrl } from "@/lib/signalingUrl";
+import { featuresUrl, hostRoomUrl, iceConfigUrl, joinTokenUrl } from "@/lib/signalingUrl";
 import { loadOrCreatePeerId } from "@/lib/peerStorage";
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
 import {
@@ -54,7 +55,12 @@ export interface JoinFormValues {
   serverUrl: string;
   roomId: string;
   nickname: string;
-  /** 현장 공유 초대 비밀번호 → join-token 발급 */
+  /**
+   * host: 초대자가 이 방 비밀번호를 정함(POST /host)
+   * join: 입장자가 초대 비밀번호로 티켓(POST /join-token)
+   */
+  entryMode?: "host" | "join";
+  /** 초대자/입장자가 입력한 방 초대 비밀번호 */
   inviteSecret?: string;
   role: IntercomRole;
   channel: ChannelId;
@@ -327,7 +333,15 @@ export function useIntercomSession(): UseIntercomSessionResult {
         meterRef.current.attach(stream);
 
         const roomIdNorm = values.roomId.trim().toUpperCase();
-        const tokenRes = await fetch(joinTokenUrl(values.serverUrl, roomIdNorm), {
+        const mode = values.entryMode === "host" ? "host" : "join";
+        if (!values.inviteSecret?.trim() && mode === "host") {
+          throw new Error("초대자가 정할 초대 비밀번호를 입력하세요 (4자 이상)");
+        }
+        const tokenUrl =
+          mode === "host"
+            ? hostRoomUrl(values.serverUrl, roomIdNorm)
+            : joinTokenUrl(values.serverUrl, roomIdNorm);
+        const tokenRes = await fetch(tokenUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -337,11 +351,14 @@ export function useIntercomSession(): UseIntercomSessionResult {
         });
         const tokenBody = (await tokenRes.json().catch(() => ({}))) as
           | JoinTokenResponse
+          | HostRoomResponse
           | { ok?: false; message?: string };
         if (!tokenRes.ok || !("token" in tokenBody) || !tokenBody.token) {
           throw new Error(
             ("message" in tokenBody && tokenBody.message) ||
-              "입장 티켓을 받지 못했습니다 (초대 비밀번호를 확인하세요)",
+              (mode === "host"
+                ? "방을 열지 못했습니다 (초대 비밀번호를 확인하세요)"
+                : "입장 티켓을 받지 못했습니다 (초대 비밀번호를 확인하세요)"),
           );
         }
         joinTokenRef.current = tokenBody.token;
@@ -480,13 +497,18 @@ export function useIntercomSession(): UseIntercomSessionResult {
           void (async () => {
             try {
               const rid = v.roomId.trim().toUpperCase();
-              const tr = await fetch(joinTokenUrl(v.serverUrl, rid), {
+              const mode = v.entryMode === "host" ? "host" : "join";
+              const tokenUrl =
+                mode === "host"
+                  ? hostRoomUrl(v.serverUrl, rid)
+                  : joinTokenUrl(v.serverUrl, rid);
+              const tr = await fetch(tokenUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ inviteSecret: v.inviteSecret || undefined }),
                 signal: AbortSignal.timeout(12000),
               });
-              const tb = (await tr.json()) as JoinTokenResponse;
+              const tb = (await tr.json()) as JoinTokenResponse | HostRoomResponse;
               if (!tr.ok || !tb.token) throw new Error("재입장 티켓 실패");
               joinTokenRef.current = tb.token;
             } catch {

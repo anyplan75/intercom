@@ -35,12 +35,15 @@ import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { verifyJoinToken } from "./joinToken";
 import { KNOWN_MACRO_IDS, macroLabel } from "./presets";
+import { clearRoomInvite } from "./roomInvites";
 import { rooms } from "./rooms";
 import { voiceQueue } from "./voiceQueue";
 
 function afterPeerLeft(roomId: string, participantCount: number): void {
   if (participantCount === 0) {
     captionStore.flushRoom(roomId);
+    // 방 비면 초대 비번도 지움 — 다음 초대자가 새로 정함
+    clearRoomInvite(roomId);
   }
 }
 

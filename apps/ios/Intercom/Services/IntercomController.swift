@@ -176,7 +176,8 @@ final class IntercomController: ObservableObject {
             let token = try await mintJoinToken(
                 serverURL: values.serverURL,
                 roomId: roomId,
-                inviteSecret: values.inviteSecret
+                inviteSecret: values.inviteSecret,
+                entryMode: values.entryMode
             )
             joinToken = token
             let ice = try await fetchIceConfig(
@@ -389,7 +390,8 @@ final class IntercomController: ObservableObject {
             let token = try await mintJoinToken(
                 serverURL: values.serverURL,
                 roomId: roomId,
-                inviteSecret: values.inviteSecret
+                inviteSecret: values.inviteSecret,
+                entryMode: values.entryMode
             )
             joinToken = token
             if !signaling.isConnected {
@@ -426,21 +428,23 @@ final class IntercomController: ObservableObject {
     private func mintJoinToken(
         serverURL: String,
         roomId: String,
-        inviteSecret: String
+        inviteSecret: String,
+        entryMode: EntryMode
     ) async throws -> String {
         let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/api/rooms/\(roomId)/join-token") else {
+        let path = entryMode == .host ? "host" : "join-token"
+        guard let url = URL(string: "\(base)/api/rooms/\(roomId)/\(path)") else {
             throw SignalingError.message("입장 티켓 URL 오류")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 12
-        var body: [String: String] = [:]
         let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !secret.isEmpty {
-            body["inviteSecret"] = secret
+        guard secret.count >= 4 else {
+            throw SignalingError.message("초대 비밀번호는 4자 이상이어야 합니다")
         }
+        let body: [String: String] = ["inviteSecret": secret]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {

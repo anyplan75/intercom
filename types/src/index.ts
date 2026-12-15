@@ -665,6 +665,22 @@ export interface JoinTokenResponse {
   exp: number;
 }
 
+/** POST /api/rooms/:roomId/host 응답 — 초대자가 방 비밀번호를 정함 */
+export interface HostRoomResponse {
+  ok: true;
+  token: string;
+  exp: number;
+  /** true면 이번에 새로 비밀번호를 저장함 */
+  created: boolean;
+}
+
+/** GET /api/rooms/:roomId/invite-status */
+export interface RoomInviteStatusResponse {
+  ok: true;
+  /** 초대자가 이미 비밀번호를 정했는지 (값은 노출하지 않음) */
+  hosted: boolean;
+}
+
 /** GET /api/presets/macros 응답 */
 export interface MacrosPresetResponse {
   ok: true;
