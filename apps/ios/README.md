@@ -46,11 +46,12 @@ xcodegen generate
 xcodebuild -scheme Intercom -destination 'generic/platform=iOS Simulator' -configuration Debug build CODE_SIGNING_ALLOWED=NO
 ```
 
-## Mac (Catalyst · TestFlight)
+## Mac (TestFlight · Catalyst)
 
-- 같은 `Intercom` 타깃에 Mac Catalyst가 켜져 있습니다(`SUPPORTS_MACCATALYST`).
-- 아카이브: `-destination 'generic/platform=macOS,variant=Mac Catalyst'` → export `.pkg` → `altool --type macos`.
-- Electron 맥 DMG는 TestFlight에 올리지 않습니다. TF는 Apple 네이티브(Catalyst)만.
+- 맥 TF는 **Mac Catalyst** 빌드(`SUPPORTS_MACCATALYST`). 실기기 아이폰 앱과 공존(기기가 다름).
+- 같은 bundle id로 맥에 Designed-for-iPhone(iOS) 앱이 있으면 Catalyst 설치 시 “아이폰 앱을 지우라”가 뜸 → **맥에 깔린 iPhone 복사본만** 지우면 됨(실기기 iPhone 아님).
+- 내부 그룹은 `iosBuildsAvailableForAppleSiliconMac=false` 권장(재충돌 방지).
+- Electron 맥 DMG는 TestFlight에 올리지 않습니다. Dev Electron `Intercom.app`도 같은 bundle id라 TF 설치 전 종료.
 
 ## 주요 파일
 

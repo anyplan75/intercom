@@ -17,7 +17,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "1,2"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     MACOSX_DEPLOYMENT_TARGET: "13.0"
-    CURRENT_PROJECT_VERSION: "7"
+    CURRENT_PROJECT_VERSION: "9"
     MARKETING_VERSION: "0.1.3"
 packages:
   SocketIO:
@@ -43,7 +43,7 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Intercom/Intercom.entitlements
-        # Mac TestFlight: Catalyst(네이티브 맥 빌드). Designed-for-iPhone 과 동시 ON 불가.
+        # 맥 TF = Catalyst. Designed-for-iPhone 과 같은 bundle 충돌 방지.
         SUPPORTS_MACCATALYST: YES
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
