@@ -14,7 +14,8 @@ COPY --from=deps /app/server/node_modules ./server/node_modules
 COPY package.json tsconfig.base.json ./
 COPY types ./types
 COPY server ./server
-RUN npm run build -w @intercom/types && npm run build -w @intercom/server
+RUN npm run build -w @intercom/types && npm run build -w @intercom/server \
+  && find server/dist types/dist -name '*.map' -delete 2>/dev/null || true
 
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -24,6 +25,8 @@ COPY package.json ./
 COPY --from=build /app/types ./types
 COPY --from=build /app/server ./server
 COPY --from=deps /app/node_modules ./node_modules
+# 배포 이미지에 소스맵 남기지 않음
+RUN find . -name '*.map' -delete 2>/dev/null || true
 EXPOSE 3100
 WORKDIR /app/server
 CMD ["node", "dist/index.js"]

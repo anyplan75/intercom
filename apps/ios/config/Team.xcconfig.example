@@ -1,0 +1,2 @@
+// 로컬에 Team.xcconfig 로 복사해 DEVELOPMENT_TEAM 을 넣으세요 (git 제외).
+DEVELOPMENT_TEAM =

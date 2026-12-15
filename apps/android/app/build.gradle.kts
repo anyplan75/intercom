@@ -20,14 +20,17 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            manifestPlaceholders["usesCleartextTraffic"] = "false"
         }
         debug {
             isMinifyEnabled = false
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
         }
     }
 
@@ -77,6 +80,7 @@ dependencies {
     implementation("io.getstream:stream-webrtc-android:1.3.8")
 
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

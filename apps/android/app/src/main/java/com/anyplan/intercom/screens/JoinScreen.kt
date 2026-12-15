@@ -55,6 +55,7 @@ fun JoinScreen(controller: IntercomController) {
     var serverUrl by remember { mutableStateOf("http://127.0.0.1:3100") }
     var roomId by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
+    var inviteSecret by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(IntercomRole.CREW) }
     var channel by remember { mutableStateOf(ChannelId.VIDEO) }
 
@@ -120,6 +121,14 @@ fun JoinScreen(controller: IntercomController) {
                 singleLine = true
             )
             OutlinedTextField(
+                value = inviteSecret,
+                onValueChange = { inviteSecret = it },
+                label = { Text("초대 비밀번호") },
+                modifier = Modifier.fillMaxWidth(),
+                colors = fieldColors,
+                singleLine = true
+            )
+            OutlinedTextField(
                 value = nickname,
                 onValueChange = { nickname = it },
                 label = { Text("닉네임") },
@@ -171,6 +180,7 @@ fun JoinScreen(controller: IntercomController) {
                             serverUrl = serverUrl.trim().trimEnd('/'),
                             roomId = roomId.trim().uppercase(),
                             nickname = nickname.trim(),
+                            inviteSecret = inviteSecret.trim(),
                             role = role,
                             channel = channel
                         )

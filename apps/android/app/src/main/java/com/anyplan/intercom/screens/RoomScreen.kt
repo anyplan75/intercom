@@ -250,11 +250,6 @@ fun RoomScreen(controller: IntercomController) {
         }
     }
 
-               }
-            }
-        }
-    }
-
     if (showParticipants) {
         AlertDialog(
             onDismissRequest = { showParticipants = false },
@@ -399,7 +394,6 @@ private fun StageMonitorDialog(
         captions.firstOrNull { !it.interim }?.text.orEmpty()
     }
     val latestNick = if (interim.isNotBlank()) selfNickname else captions.firstOrNull { !it.interim }?.nickname.orEmpty()
-    val latestRole = if (interim.isNotBlank()) selfRole else captions.firstOrNull { !it.interim }?.role ?: selfRole
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = {
@@ -412,14 +406,14 @@ private fun StageMonitorDialog(
                     Text("자막 대기 중", color = InkMuted, fontSize = 20.sp)
                 } else {
                     Text(
-                        "[${latestRole.label}] $latestNick",
-                        color = Color(latestRole.colorHex),
+                        "[${selfRole.label}] $latestNick",
+                        color = Color(selfRole.colorHex),
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Text(
                         latestText,
-                        color = Color(latestRole.colorHex),
+                        color = Color(selfRole.colorHex),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 28.sp
                     )

@@ -189,7 +189,8 @@ final class SignalingClient: ObservableObject {
         nickname: String,
         role: IntercomRole,
         channel: ChannelId,
-        peerId: String
+        peerId: String,
+        joinToken: String
     ) async throws -> (RoomParticipant, RoomState) {
         guard let socket else { throw SignalingError.notConnected }
         let payload: [String: Any] = [
@@ -197,7 +198,8 @@ final class SignalingClient: ObservableObject {
             "nickname": nickname,
             "role": role.rawValue,
             "channel": channel.rawValue,
-            "peerId": peerId
+            "peerId": peerId,
+            "joinToken": joinToken
         ]
         return try await withCheckedThrowingContinuation { cont in
             socket.emitWithAck(ClientEvents.roomJoin, payload).timingOut(after: 12) { data in

@@ -1,5 +1,8 @@
 "use client";
 
+/**
+ * Copyright (c) 2026 Anyplan. All Rights Reserved.
+ */
 import { useEffect, useMemo, useState } from "react";
 import {
   FEATURE_FLAGS_GENERAL,
@@ -7,12 +10,12 @@ import {
   defaultChannelForRole,
   joinableRoles,
   type ChannelId,
-  type FeaturesResponse,
   type IntercomFeatureFlags,
   type IntercomRole,
 } from "@intercom/types";
 import type { JoinFormValues } from "@/hooks/useIntercomSession";
-import { defaultSignalingUrl, featuresUrl } from "@/lib/signalingUrl";
+import { fetchFeaturesCached } from "@/lib/presetsCache";
+import { defaultSignalingUrl } from "@/lib/signalingUrl";
 
 export function JoinForm({
   initialRoom,
@@ -28,6 +31,7 @@ export function JoinForm({
   const [serverUrl, setServerUrl] = useState(defaultSignalingUrl);
   const [roomId, setRoomId] = useState(initialRoom);
   const [nickname, setNickname] = useState("");
+  const [inviteSecret, setInviteSecret] = useState("");
   const [role, setRole] = useState<IntercomRole>("crew");
   const [channel, setChannel] = useState<ChannelId>(defaultChannelForRole("crew"));
   const [parentPeerId, setParentPeerId] = useState("");
@@ -51,27 +55,14 @@ export function JoinForm({
     if (!url) return;
     const timer = setTimeout(() => {
       void (async () => {
-        try {
-          const res = await fetch(featuresUrl(url), { signal: AbortSignal.timeout(8000) });
-          if (!res.ok) throw new Error("features");
-          const body = (await res.json()) as FeaturesResponse;
-          if (cancelled) return;
-          setFeatures({
-            tier: body.tier,
-            roleTree: body.roleTree,
-            situationRoom: body.situationRoom,
-            capacity: body.capacity,
-          });
-          setFeaturesNote(
-            body.tier === "enterprise"
-              ? "개별계약 · 역할 트리·상황실 사용 가능"
-              : "일반(소규모) · 트리·상황실은 개별계약",
-          );
-        } catch {
-          if (cancelled) return;
-          setFeatures(FEATURE_FLAGS_GENERAL);
-          setFeaturesNote("기능 플래그를 못 불러와 일반(소규모)로 표시합니다");
-        }
+        const body = await fetchFeaturesCached(url);
+        if (cancelled) return;
+        setFeatures(body);
+        setFeaturesNote(
+          body.tier === "enterprise"
+            ? "개별계약 · 역할 트리·상황실 사용 가능"
+            : "일반(소규모) · 트리·상황실은 개별계약",
+        );
       })();
     }, 400);
     return () => {
@@ -111,6 +102,7 @@ export function JoinForm({
             serverUrl: serverUrl.trim().replace(/\/$/, ""),
             roomId: roomId.trim().toUpperCase(),
             nickname: nickname.trim(),
+            inviteSecret: inviteSecret.trim() || undefined,
             role,
             channel,
             branchPath: branchHint.trim() || undefined,
@@ -124,7 +116,7 @@ export function JoinForm({
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
             value={serverUrl}
             onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="https://juns-macmini.tail894959.ts.net"
+            placeholder="https://시그널링-서버-주소 (NEXT_PUBLIC_SIGNALING_URL)"
             autoComplete="off"
           />
         </label>
@@ -136,6 +128,18 @@ export function JoinForm({
             value={roomId}
             onChange={(e) => setRoomId(e.target.value.toUpperCase())}
             placeholder="ABCD"
+            autoComplete="off"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-xs text-ink-muted">초대 비밀번호 (현장 공유)</span>
+          <input
+            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+            type="password"
+            value={inviteSecret}
+            onChange={(e) => setInviteSecret(e.target.value)}
+            placeholder="서버 ROOM_INVITE_SECRET (open 모드면 비워도 됨)"
             autoComplete="off"
           />
         </label>

@@ -31,15 +31,10 @@ final class IntercomController: ObservableObject {
 
     private var joinValues: JoinFormValues?
     private var pathTokenCancellable: AnyCancellable?
-    private var peerIdKey = "intercom.peerId"
+    private var joinToken: String?
 
     var peerId: String {
-        if let existing = UserDefaults.standard.string(forKey: peerIdKey) {
-            return existing
-        }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: peerIdKey)
-        return id
+        PeerIdStore.loadOrCreate()
     }
 
     init() {
@@ -177,7 +172,19 @@ final class IntercomController: ObservableObject {
             try audio.configureForIntercom()
             await speech.requestAuthorization()
 
-            let ice = try await fetchIceConfig(serverURL: values.serverURL, userId: peerId)
+            let roomId = values.roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let token = try await mintJoinToken(
+                serverURL: values.serverURL,
+                roomId: roomId,
+                inviteSecret: values.inviteSecret
+            )
+            joinToken = token
+            let ice = try await fetchIceConfig(
+                serverURL: values.serverURL,
+                userId: peerId,
+                joinToken: token,
+                roomId: roomId
+            )
             webrtc.applyIceConfig(ice)
             webrtc.prepareLocalAudio()
             webrtc.setSelf(peerId: peerId)
@@ -186,11 +193,12 @@ final class IntercomController: ObservableObject {
             try await waitUntilConnected(timeout: 12)
 
             let (selfPeer, room) = try await signaling.join(
-                roomId: values.roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                roomId: roomId,
                 nickname: values.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
                 role: values.role,
                 channel: values.channel,
-                peerId: peerId
+                peerId: peerId,
+                joinToken: token
             )
             self.selfPeer = selfPeer
             applyRoom(room)
@@ -377,17 +385,25 @@ final class IntercomController: ObservableObject {
     private func rejoinAfterReconnect() async {
         guard let values = joinValues else { return }
         do {
+            let roomId = values.roomId.uppercased()
+            let token = try await mintJoinToken(
+                serverURL: values.serverURL,
+                roomId: roomId,
+                inviteSecret: values.inviteSecret
+            )
+            joinToken = token
             if !signaling.isConnected {
                 signaling.connect(serverURL: values.serverURL)
                 try await waitUntilConnected(timeout: 12)
             }
             let channel = selfPeer?.channel ?? values.channel
             let (selfPeer, room) = try await signaling.join(
-                roomId: values.roomId.uppercased(),
+                roomId: roomId,
                 nickname: values.nickname,
                 role: values.role,
                 channel: channel,
-                peerId: peerId
+                peerId: peerId,
+                joinToken: token
             )
             self.selfPeer = selfPeer
             applyRoom(room)
@@ -407,9 +423,50 @@ final class IntercomController: ObservableObject {
         }
     }
 
-    private func fetchIceConfig(serverURL: String, userId: String) async throws -> IceConfigResponse {
+    private func mintJoinToken(
+        serverURL: String,
+        roomId: String,
+        inviteSecret: String
+    ) async throws -> String {
         let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/api/ice-config?userId=\(userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userId)") else {
+        guard let url = URL(string: "\(base)/api/rooms/\(roomId)/join-token") else {
+            throw SignalingError.message("입장 티켓 URL 오류")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 12
+        var body: [String: String] = [:]
+        let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            body["inviteSecret"] = secret
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SignalingError.message("입장 티켓을 받지 못했습니다")
+        }
+        let decoded = try JSONDecoder().decode(JoinTokenResponse.self, from: data)
+        guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
+            throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
+        }
+        return token
+    }
+
+    private func fetchIceConfig(
+        serverURL: String,
+        userId: String,
+        joinToken: String,
+        roomId: String
+    ) async throws -> IceConfigResponse {
+        let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var comps = URLComponents(string: "\(base)/api/ice-config")
+        comps?.queryItems = [
+            URLQueryItem(name: "userId", value: userId),
+            URLQueryItem(name: "joinToken", value: joinToken),
+            URLQueryItem(name: "roomId", value: roomId),
+        ]
+        guard let url = comps?.url else {
             throw SignalingError.message("ICE URL 오류")
         }
         var request = URLRequest(url: url)

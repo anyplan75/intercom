@@ -44,3 +44,4 @@ coverage/
 .turbo/
 apps/ios/*.xcworkspace/xcuserdata/
 apps/ios/Intercom.xcodeproj/project.xcworkspace/xcuserdata/
+

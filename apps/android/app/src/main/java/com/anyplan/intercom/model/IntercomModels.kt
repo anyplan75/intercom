@@ -116,13 +116,10 @@ enum class MacroId(val wire: String, val label: String) {
         fun fromWire(value: String): MacroId =
             entries.firstOrNull { it.wire == value } ?: STANDBY
 
-        /** types `macrosForRole` / `MACRO_BY_ROLE` 과 동일 — 역할별 핵심만 */
+        /** 오프라인 최소 폴백 — 서버 GET /api/presets/macros 가 권위 */
         fun forRole(role: IntercomRole): List<MacroId> = when (role) {
-            IntercomRole.LEAD -> listOf(STANDBY, ON_AIR, GO, HOLD, CUT, ALL_CALL)
-            IntercomRole.MID -> listOf(STANDBY, GO, HOLD, QUIET)
-            IntercomRole.TEAM -> listOf(ROLLING, CUT, GO, HOLD)
-            IntercomRole.CREW -> listOf(READY, COMING, HOLD, GO)
             IntercomRole.OPS, IntercomRole.GUEST -> emptyList()
+            else -> listOf(STANDBY, GO, HOLD, CUT)
         }
     }
 }
@@ -219,6 +216,8 @@ data class JoinFormValues(
     val serverUrl: String,
     val roomId: String,
     val nickname: String,
+    /** 현장 공유 초대 비밀번호 (서버 ROOM_INVITE_SECRET) */
+    val inviteSecret: String = "",
     val role: IntercomRole,
     val channel: ChannelId
 )

@@ -1,3 +1,8 @@
+/**
+ * Copyright (c) 2026 Anyplan. All Rights Reserved.
+ * 서버 설정 — 비밀값은 env에서만 읽음.
+ */
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { config as loadEnv } from "dotenv";
 import {
@@ -56,10 +61,52 @@ function resolveFeatures(): IntercomFeatureFlags {
   };
 }
 
+function resolveJoinTokenSecret(): string {
+  const fromEnv =
+    (process.env.JOIN_TOKEN_SECRET || "").trim() ||
+    (process.env.TURN_SECRET || "").trim();
+  if (fromEnv) return fromEnv;
+  const ephemeral = randomBytes(32).toString("hex");
+  console.warn(
+    "[intercom-server] JOIN_TOKEN_SECRET 미설정 — 부팅마다 바뀌는 임시 키를 씁니다. 상용에서는 반드시 설정하세요.",
+  );
+  return ephemeral;
+}
+
+/**
+ * invite: ROOM_INVITE_SECRET 필수
+ * open: 초대 없이 티켓 발급(로컬 LAN 개발용). 상용 Funnel에서는 쓰지 말 것
+ */
+function resolveJoinAuthMode(): "invite" | "open" {
+  const raw = (process.env.JOIN_AUTH_MODE || "").trim().toLowerCase();
+  if (raw === "open") return "open";
+  if (raw === "invite") return "invite";
+  // 기본: 초대 비밀이 있으면 invite, 없으면 open(개발 편의) + 경고
+  if ((process.env.ROOM_INVITE_SECRET || "").trim()) return "invite";
+  if (process.env.NODE_ENV === "production") {
+    console.warn(
+      "[intercom-server] production 인데 ROOM_INVITE_SECRET/JOIN_AUTH_MODE 미설정 — join을 open으로 둡니다. 즉시 설정하세요.",
+    );
+  }
+  return "open";
+}
+
+const isProd = process.env.NODE_ENV === "production";
+const corsOrigin = splitCsv(process.env.CORS_ORIGIN);
+
+if (isProd && corsOrigin.length === 0) {
+  console.warn(
+    "[intercom-server] production 에서 CORS_ORIGIN 이 비어 있습니다. 상용에서는 화이트리스트를 넣으세요.",
+  );
+}
+
 export const config = {
   port: Number(process.env.PORT || 3100),
   version: process.env.npm_package_version || "0.1.0",
-  corsOrigin: splitCsv(process.env.CORS_ORIGIN),
+  nodeEnv: process.env.NODE_ENV || "development",
+  corsOrigin,
+  /** production + CORS_ORIGIN 비어 있으면 개발처럼 열지 않고 같은 출처만(반사) 허용에 가깝게 경고만 — 실제 개방 여부는 아래 http/signaling */
+  corsStrict: isProd && corsOrigin.length > 0,
   stunUrls: splitCsv(process.env.STUN_URLS).length
     ? splitCsv(process.env.STUN_URLS)
     : defaultStun,
@@ -76,4 +123,20 @@ export const config = {
    * 실전송은 아직 stub — GPS Tracker 등 연동 시 활성화.
    */
   captionMirrorWebhookUrl: (process.env.CAPTION_MIRROR_WEBHOOK_URL || "").trim(),
+  /** 입장 티켓 HMAC 키 */
+  joinTokenSecret: resolveJoinTokenSecret(),
+  joinTokenTtlSec: Number(process.env.JOIN_TOKEN_TTL_SECONDS || 300),
+  joinAuthMode: resolveJoinAuthMode(),
+  roomInviteSecret: (process.env.ROOM_INVITE_SECRET || "").trim(),
+  /** 자막 로그·구매자 콘솔 */
+  adminToken: (process.env.ADMIN_TOKEN || "").trim(),
+  buyerSessionToken: (process.env.BUYER_SESSION_TOKEN || "").trim(),
+  /**
+   * 자막 로그 공개 여부. 기본 false(관리자만).
+   * Funnel 공개면 절대 true 로 두지 말 것.
+   */
+  captionLogsPublic: (() => {
+    const v = (process.env.CAPTION_LOGS_PUBLIC || "").trim().toLowerCase();
+    return v === "1" || v === "true";
+  })(),
 };

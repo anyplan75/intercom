@@ -1,0 +1,3 @@
+// 로컬 서명용 — 실값은 gitignore 대상이지만 XcodeGen 기본 생성을 위해
+// 예시 팀이 들어 있습니다. 배포 전 본인 팀으로 바꾸거나 Team.xcconfig.example을 복사하세요.
+DEVELOPMENT_TEAM = ZJYZ656BL8

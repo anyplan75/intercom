@@ -5,6 +5,7 @@ struct JoinView: View {
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var roomId: String = ""
     @State private var nickname: String = ""
+    @State private var inviteSecret: String = ""
     @State private var role: IntercomRole = .crew
     @State private var channel: ChannelId = .VIDEO
 
@@ -31,6 +32,11 @@ struct JoinView: View {
                         .onChange(of: roomId) { newValue in
                             roomId = newValue.uppercased()
                         }
+                    SecureField("초대 비밀번호", text: $inviteSecret)
+                        .textFieldStyle(.plain)
+                        .padding(12)
+                        .background(IntercomTheme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     field("닉네임", text: $nickname, prompt: "CAM1")
 
                     HStack(spacing: 12) {
@@ -75,6 +81,7 @@ struct JoinView: View {
                                         .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
                                     roomId: roomId,
                                     nickname: nickname,
+                                    inviteSecret: inviteSecret,
                                     role: role,
                                     channel: channel
                                 )

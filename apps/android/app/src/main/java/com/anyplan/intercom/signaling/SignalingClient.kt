@@ -175,7 +175,8 @@ class SignalingClient {
         nickname: String,
         role: IntercomRole,
         channel: ChannelId,
-        peerId: String
+        peerId: String,
+        joinToken: String
     ): Pair<RoomParticipant, RoomState> = try {
         withTimeout(12_000) {
             suspendCancellableCoroutine { cont ->
@@ -189,6 +190,7 @@ class SignalingClient {
                     .put("role", role.wire)
                     .put("channel", channel.wire)
                     .put("peerId", peerId)
+                    .put("joinToken", joinToken)
                 s.emit(ClientEvents.ROOM_JOIN, arrayOf(payload), { ack ->
                     val obj = ack.firstOrNull() as? JSONObject
                     if (obj == null || !obj.optBoolean("ok", false)) {

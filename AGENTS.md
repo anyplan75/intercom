@@ -6,6 +6,7 @@
 ## 먼저 읽을 것
 
 - `전체구조안내서.md` — 폴더·엔드포인트·소켓 이벤트·비밀 이름·주의사항의 원본.
+- `.cursor/rules/app-protection.mdc` — 전역 앱 보호·서버 분리 절대 규칙.
 
 ## 실행·검사 (Node.js 20+)
 
@@ -19,7 +20,7 @@ npm run typecheck
 npm run build
 ```
 
-확인: `GET /health`, `GET /api/ice-config`, 웹 `http://127.0.0.1:3000`
+확인: `GET /health`, `POST /api/rooms/:roomId/join-token`, `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
 - iOS: `cd apps/ios && xcodegen generate && open Intercom.xcodeproj` (상세 `apps/ios/README.md`)
 - Android: JDK17 + `ANDROID_HOME` 설정 후 `cd apps/android && ./gradlew :app:assembleDebug` (상세 `apps/android/README.md`)
 
@@ -30,6 +31,19 @@ npm run build
 - 클라이언트는 `apps/web` · `apps/ios` · `apps/android`입니다.
 - 다른 프로젝트 Firebase·n8n 경로를 건드리지 않습니다. 새 자료·자동화에는 `[인터컴]_` 말머리.
 - `dist/`·`.next/`·`EXE/`·`node_modules/`·`*.apk`는 커밋하지 않습니다.
+- 전역 앱 보호·서버 분리·배포 보안은 `.cursor/rules/app-protection.mdc`(Grok Build Master Rules)를 절대 규칙으로 따른다.
+
+## 전역 앱 보호 및 아키텍처 절대 규칙
+
+요약(원문: `.cursor/rules/app-protection.mdc`):
+
+1. **클라이언트**에는 UI·입력·로컬 하드웨어(WebRTC/마이크 등)만. 핵심 알고리즘·프리셋·비즈 로직·API 키는 **서버 API**.
+2. 오프라인은 **최소 폴백**만 로컬. 상용구·기능 플래그는 `/api/presets/*`·`/api/features` + TTL 캐시.
+3. 입장·ICE는 **join-token** 필수. 자막 로그(`/api/caption-logs*`)는 관리자·구매자만(Funnel 공개면 차단).
+4. 배포 빌드: 웹 소스맵 OFF·removeConsole, Android R8 minify/shrink, iOS `print`는 `#if DEBUG`, Docker `.map` 미배포.
+5. peerId는 Keychain / EncryptedSharedPreferences(웹은 난독 래핑). CORS 상용 화이트리스트(`CORS_ORIGIN`).
+6. LICENSE(Proprietary)·NOTICE(서드파티)·주요 소스 저작권 헤더 유지.
+7. **WebRTC 메시 토폴로지(Host/가지) 정책의은 클라 실행이 불가피 — 서버 지시형 이전은 후속 설계(별도 승인).
 
 ## 작업 방식 (Cursor·Devin 공통)
 

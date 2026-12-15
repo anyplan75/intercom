@@ -231,9 +231,8 @@ export const MACRO_LABELS: Record<MacroId, string> = {
 };
 
 /**
- * 역할별 핵심 상용구만 (양보다 현장 빈도).
- * 웹·iOS·Android가 이 목록과 동일해야 합니다.
- * MacroId 전체는 수신·구버전 호환용으로 유지.
+ * 역할별 핵심 상용구 — **서버 권위** (`GET /api/presets/macros`).
+ * 클라이언트 번들에서는 쓰지 말고, 오프라인 폴백만 `OFFLINE_FALLBACK_MACROS` 를 쓴다.
  */
 export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
   /** 총괄: 큐·온에어·홀드·컷·올콜 */
@@ -253,7 +252,18 @@ export const MACRO_BY_ROLE: Record<IntercomRole, readonly MacroId[]> = {
 /** @deprecated 역할별 목록만 사용. 빈 배열 유지(구코드 호환) */
 export const MACRO_COMMON: readonly MacroId[] = [];
 
-/** 입장·역할 변경 시 UI가 쓸 상용구 목록 */
+/**
+ * 오프라인·캐시 만료 시 UI 최소 폴백 (서버 프리셋이 권위).
+ * 클라이언트는 이 목록만 내장하고 전체 MACRO_BY_ROLE 은 서버에서 받는다.
+ */
+export const OFFLINE_FALLBACK_MACROS: readonly { id: MacroId; label: string }[] = [
+  { id: "standby", label: "대기" },
+  { id: "go", label: "고" },
+  { id: "hold", label: "홀드" },
+  { id: "cut", label: "컷" },
+];
+
+/** 입장·역할 변경 시 UI가 쓸 상용구 목록 (서버 미응답 시 폴백용 id만) */
 export function macrosForRole(role: IntercomRole): MacroId[] {
   return [...(MACRO_BY_ROLE[role] ?? MACRO_COMMON)];
 }
@@ -634,6 +644,8 @@ export interface RoomJoinPayload {
   nickname: string;
   role: IntercomRole;
   channel: ChannelId;
+  /** POST /api/rooms/:roomId/join-token 으로 받은 짧은 입장 티켓 (필수) */
+  joinToken: string;
   /** 클라이언트가 유지하는 안정 peerId (재연결용). 없으면 서버가 발급 */
   peerId?: string;
   /**
@@ -643,6 +655,31 @@ export interface RoomJoinPayload {
   branchPath?: string;
   /** 직속 상위 peerId (team→mid, crew→team) */
   parentPeerId?: string;
+}
+
+/** POST /api/rooms/:roomId/join-token 응답 */
+export interface JoinTokenResponse {
+  ok: true;
+  token: string;
+  /** Unix 초 */
+  exp: number;
+}
+
+/** GET /api/presets/macros 응답 */
+export interface MacrosPresetResponse {
+  ok: true;
+  role: IntercomRole;
+  macros: { id: MacroId; label: string }[];
+}
+
+/** GET /api/presets/roles 응답 */
+export interface RolesPresetResponse {
+  ok: true;
+  roles: { id: IntercomRole; label: string }[];
+  channels: { id: ChannelId; label: string }[];
+  tier: ContractTier;
+  roleTree: boolean;
+  situationRoom: boolean;
 }
 
 export interface ChannelSetPayload {
