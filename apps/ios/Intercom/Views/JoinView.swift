@@ -3,13 +3,16 @@ import SwiftUI
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
-    @State private var showAdvanced = false
+    @State private var showAdvanced: Bool = Self.defaultServerURL().isEmpty
     @State private var roomId: String = ""
     @State private var nickname: String = ""
     @State private var entryMode: EntryMode = .join
     @State private var inviteSecret: String = ""
     @State private var role: IntercomRole = .crew
     @State private var channel: ChannelId = .VIDEO
+    @FocusState private var signalingURLFocused: Bool
+
+    private static let signalingURLDefaultsKey = "intercom.signalingURL"
 
     var body: some View {
         ScrollView {
@@ -76,6 +79,11 @@ struct JoinView: View {
 
                     Button {
                         showAdvanced.toggle()
+                        if showAdvanced {
+                            DispatchQueue.main.async {
+                                signalingURLFocused = true
+                            }
+                        }
                     } label: {
                         Text(showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)")
                             .font(.caption)
@@ -84,10 +92,23 @@ struct JoinView: View {
                     .buttonStyle(.plain)
 
                     if showAdvanced {
-                        field("시그널링 URL", text: $serverURL, prompt: "빌드 설정·자동 (수동만)")
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("시그널링 URL")
+                                .font(.caption)
+                                .foregroundStyle(IntercomTheme.muted)
+                            TextField("https://… (Funnel 또는 LAN)", text: $serverURL)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #if !targetEnvironment(macCatalyst)
+                                .keyboardType(.URL)
+                                #endif
+                                .focused($signalingURLFocused)
+                                .foregroundStyle(IntercomTheme.text)
+                                .onChange(of: serverURL) { newValue in
+                                    Self.persistSignalingURL(newValue)
+                                }
+                        }
                     }
 
                     if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -206,12 +227,25 @@ struct JoinView: View {
         )
     }
 
-    /// 빌드 Info.plist `INTERCOM_SIGNALING_URL` 만 사용. 소스에 Funnel/LAN IP 하드코딩 금지.
+    /// 우선순위: 사용자가 고급 설정에 저장한 URL → Info.plist 빌드값 → Debug 로컬.
+    /// 소스에 Funnel/LAN IP 하드코딩 금지 (배포 기본값은 Team.xcconfig → Info.plist).
     private static func defaultServerURL() -> String {
+        if let saved = UserDefaults.standard.string(forKey: signalingURLDefaultsKey) {
+            let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
         if let fromPlist = Bundle.main.object(forInfoDictionaryKey: "INTERCOM_SIGNALING_URL") as? String {
             let trimmed = fromPlist.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty, !trimmed.hasPrefix("$(") {
-                return trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            // xcconfig에서 https:// 가 // 주석으로 잘리면 "https:" 만 남음 → 무효
+            if !trimmed.isEmpty,
+               !trimmed.hasPrefix("$("),
+               trimmed != "http:",
+               trimmed != "https:" {
+                return trimmed
             }
         }
         #if DEBUG
@@ -219,5 +253,15 @@ struct JoinView: View {
         #else
         return ""
         #endif
+    }
+
+    private static func persistSignalingURL(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if trimmed.isEmpty {
+            UserDefaults.standard.removeObject(forKey: signalingURLDefaultsKey)
+        } else {
+            UserDefaults.standard.set(trimmed, forKey: signalingURLDefaultsKey)
+        }
     }
 }

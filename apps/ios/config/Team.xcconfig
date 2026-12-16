@@ -2,5 +2,5 @@
 // 예시 팀이 들어 있습니다. 배포 전 본인 팀으로 바꾸거나 Team.xcconfig.example을 복사하세요.
 DEVELOPMENT_TEAM = ZJYZ656BL8
 // 배포 시그널링 URL은 여기에만 (UI 비노출). 소스에 Funnel 하드코딩 금지.
-INTERCOM_SIGNALING_URL =
-
+// xcconfig에서 // 는 주석이므로 https:// 는 https:/$()/host 형태로 써야 한다.
+INTERCOM_SIGNALING_URL = https:/$()/juns-macmini.tail894959.ts.net

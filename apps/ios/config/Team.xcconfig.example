@@ -1,6 +1,7 @@
 // 로컬에 Team.xcconfig 로 복사해 DEVELOPMENT_TEAM 을 넣으세요 (git 제외).
 DEVELOPMENT_TEAM =
-// 배포용 시그널링 기본 URL (UI에 안 보임). 예: https://your-funnel-host.example
+// 배포용 시그널링 기본 URL (UI에 안 보임).
 // 비우면 Release는 고급 설정에서 직접 입력, Debug는 127.0.0.1:3100
+// 주의: xcconfig에서 // 는 주석 → https://example.com 은 쓰면 안 됨.
+// 올바른 예: https:/$()/juns-macmini.tail894959.ts.net
 INTERCOM_SIGNALING_URL =
-

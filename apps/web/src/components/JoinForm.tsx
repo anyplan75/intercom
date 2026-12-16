@@ -35,8 +35,18 @@ export function JoinForm({
   onJoin: (values: JoinFormValues) => void;
 }) {
   const opsMode = Boolean(initialOpsToken?.trim());
-  const [serverUrl, setServerUrl] = useState(defaultSignalingUrl);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [serverUrl, setServerUrl] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("intercom.signalingURL")?.trim();
+      if (saved) return saved.replace(/\/$/, "");
+    }
+    return defaultSignalingUrl();
+  });
+  const [showAdvanced, setShowAdvanced] = useState(
+    () => !(typeof window !== "undefined"
+      ? (window.localStorage.getItem("intercom.signalingURL")?.trim() || defaultSignalingUrl())
+      : defaultSignalingUrl()).trim(),
+  );
   const [roomId, setRoomId] = useState(initialRoom);
   const [nickname, setNickname] = useState("");
   const [entryMode, setEntryMode] = useState<"host" | "join">(opsMode ? "join" : "join");
@@ -401,9 +411,19 @@ export function JoinForm({
               <input
                 className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
                 value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="비우면 자동"
-                autoComplete="off"
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setServerUrl(next);
+                  const trimmed = next.trim().replace(/\/$/, "");
+                  if (trimmed) {
+                    window.localStorage.setItem("intercom.signalingURL", trimmed);
+                  } else {
+                    window.localStorage.removeItem("intercom.signalingURL");
+                  }
+                }}
+                placeholder="https://… (Funnel 또는 LAN)"
+                autoComplete="url"
+                inputMode="url"
                 spellCheck={false}
               />
             </label>
