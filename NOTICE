@@ -1,0 +1,34 @@
+스마트인터컴 (intercom) — 서드파티 고지
+=====================================
+
+본 프로젝트(Anyplan Proprietary)는 아래 오픈소스 구성요소를 사용합니다.
+라이선스 전문은 각 패키지 저장소·배포물에 포함됩니다.
+
+## npm (웹·서버)
+
+| 패키지 | 라이선스 | 비고 |
+| --- | --- | --- |
+| express, socket.io, cors, dotenv, next, react 등 | MIT / Apache-2.0 / BSD / ISC | 일반적인 허용적 라이선스 |
+| sharp / @img/sharp-libvips-* | LGPL-3.0-or-later (libvips) | Next 이미지 최적화 optional. 현재 `images.unoptimized` + `output: "export"` 로 런타임 필수는 아닐 수 있음. 상업 배포 시 LGPL 고지·동적 링크 준수 또는 sharp 미설치 빌드 정책을 확인하세요. |
+
+GPL/AGPL 직접 의존성은 도입 시점에 재점검합니다.
+
+## iOS (Swift Package Manager)
+
+| 패키지 | 일반적으로 알려진 라이선스 | 출처 |
+| --- | --- | --- |
+| socket.io-client-swift | MIT | Package.resolved |
+| Starscream | Apache-2.0 | 위 의존 |
+| stasel/WebRTC | WebRTC 바이너리 재배포 조건 확인 필요 | Package.resolved |
+
+## Android (Gradle)
+
+| 패키지 | 비고 |
+| --- | --- |
+| AndroidX / Compose / OkHttp / coroutines | Apache-2.0 |
+| io.socket:socket.io-client | MIT |
+| io.getstream:stream-webrtc-android | WebRTC 재배포 조건 확인 |
+| com.google.zxing:core | Apache-2.0 |
+| androidx.security:security-crypto | Apache-2.0 |
+
+WebRTC 계열은 특허·재배포 고지 의무가 있을 수 있으니 상용 스토어 제출 전에 원문 라이선스를 재확인하세요.

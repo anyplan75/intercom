@@ -1,0 +1,31 @@
+# 스마트인터컴 — 시그널링 서버 + (선택) TURN(coturn)
+# 사용: cp .env.example .env 후 값 채우기
+#   시그널링만: docker compose up --build
+#   TURN 포함:  docker compose --profile turn up --build
+#
+# Funnel = HTTPS 시그널링(:3100→443)만. TURN은 UDP/TCP 3478(+릴레이) 별도.
+# 맥미니 Docker Desktop은 포트 매핑을 씁니다.
+services:
+  server:
+    build: .
+    ports:
+      - "${PORT:-3100}:3100"
+    env_file:
+      - .env
+    environment:
+      PORT: "3100"
+    restart: unless-stopped
+
+  coturn:
+    profiles: ["turn"]
+    image: coturn/coturn:4.6.2
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "3478:3478"
+      - "3478:3478/udp"
+      - "49160-49200:49160-49200/udp"
+    volumes:
+      - ./docker/coturn/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
