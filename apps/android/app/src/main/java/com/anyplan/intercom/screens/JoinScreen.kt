@@ -1,5 +1,6 @@
 package com.anyplan.intercom.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anyplan.intercom.BuildConfig
+import com.anyplan.intercom.InviteLink
 import com.anyplan.intercom.model.ChannelId
 import com.anyplan.intercom.model.EntryMode
 import com.anyplan.intercom.model.IntercomRole
@@ -47,27 +49,68 @@ import com.anyplan.intercom.theme.InkLine
 import com.anyplan.intercom.theme.InkMuted
 import com.anyplan.intercom.theme.InkPanel
 import com.anyplan.intercom.theme.InkText
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JoinScreen(controller: IntercomController) {
     val joining by controller.joining.collectAsState()
     val error by controller.error.collectAsState()
-    val pendingRoom by controller.pendingRoom.collectAsState()
+    val pendingInvite by controller.pendingInvite.collectAsState()
 
     var serverUrl by remember { mutableStateOf(defaultSignalingUrl()) }
     var showAdvanced by remember { mutableStateOf(false) }
-    var roomId by remember { mutableStateOf("") }
     var nickname by remember { mutableStateOf("") }
-    var entryMode by remember { mutableStateOf(EntryMode.JOIN) }
+    var hostScreen by remember { mutableStateOf(true) }
     var inviteSecret by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(IntercomRole.CREW) }
-    var channel by remember { mutableStateOf(ChannelId.VIDEO) }
+    var channel by remember { mutableStateOf(ChannelId.ALL) }
+    var scanNote by remember { mutableStateOf<String?>(null) }
+    var didAutoHost by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pendingRoom) {
-        pendingRoom?.let {
-            roomId = it
-            controller.setPendingRoom(null)
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@rememberLauncherForActivityResult
+        val parsed = InviteLink.parse(raw)
+        parsed.second?.let { serverUrl = it }
+        if (!parsed.first.isNullOrBlank()) {
+            inviteSecret = parsed.first.orEmpty()
+            hostScreen = false
+            scanNote = "QR에서 초대 비밀번호를 읽었습니다."
+        } else {
+            scanNote = "QR에서 초대 정보를 찾지 못했습니다."
+        }
+    }
+
+    fun startHost() {
+        if (joining || serverUrl.isBlank()) return
+        controller.join(
+            JoinFormValues(
+                serverUrl = serverUrl.trim().trimEnd('/'),
+                roomId = "",
+                nickname = nickname.trim().ifBlank { "총괄" },
+                entryMode = EntryMode.HOST,
+                inviteSecret = controller.loadHostInvite(),
+                role = IntercomRole.LEAD,
+                channel = ChannelId.ALL
+            )
+        )
+    }
+
+    LaunchedEffect(pendingInvite) {
+        pendingInvite?.let {
+            inviteSecret = it
+            hostScreen = false
+            controller.setPendingInvite(null)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(700)
+        if (!didAutoHost && hostScreen && pendingInvite.isNullOrBlank() && inviteSecret.isBlank()) {
+            didAutoHost = true
+            startHost()
         }
     }
 
@@ -94,7 +137,11 @@ fun JoinScreen(controller: IntercomController) {
         Text("스마트인터컴", color = InkText, fontSize = 30.sp)
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            "방 번호와 초대 비밀번호로 입장합니다. 서버 주소는 빌드 설정·자동을 씁니다.",
+            if (hostScreen) {
+                "앱을 연 호스트는 총괄로 바로 시작합니다. 참가자는 비밀번호·QR·문자 링크로 들어옵니다."
+            } else {
+                "초대 비밀번호만 입력하거나 QR을 찍으면 됩니다. 서버 주소는 빌드 설정·자동을 씁니다."
+            },
             color = InkMuted,
             fontSize = 14.sp
         )
@@ -109,43 +156,54 @@ fun JoinScreen(controller: IntercomController) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = roomId,
-                onValueChange = { roomId = it.uppercase() },
-                label = { Text("방 번호") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = fieldColors,
-                singleLine = true
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { entryMode = EntryMode.HOST },
+                    onClick = { hostScreen = true },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (entryMode == EntryMode.HOST) InkAccent else InkBg
+                        containerColor = if (hostScreen) InkAccent else InkBg
                     )
-                ) { Text("방 만들기", fontSize = 13.sp) }
+                ) { Text("총괄로 시작", fontSize = 13.sp) }
                 Button(
-                    onClick = { entryMode = EntryMode.JOIN },
+                    onClick = { hostScreen = false },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (entryMode == EntryMode.JOIN) InkAccent else InkBg
+                        containerColor = if (!hostScreen) InkAccent else InkBg
                     )
-                ) { Text("입장", fontSize = 13.sp) }
+                ) { Text("비밀번호로 입장", fontSize = 13.sp) }
             }
-            OutlinedTextField(
-                value = inviteSecret,
-                onValueChange = { inviteSecret = it },
-                label = {
-                    Text(
-                        if (entryMode == EntryMode.HOST) "초대 비밀번호(정하기)"
-                        else "초대 비밀번호(받은 값)"
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = fieldColors,
-                singleLine = true
-            )
+            if (hostScreen) {
+                Text(
+                    "역할: 총괄감독 (공연 트리). 시작하면 참가자용 QR과 문자 링크가 나옵니다.",
+                    color = InkMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                OutlinedTextField(
+                    value = inviteSecret,
+                    onValueChange = { inviteSecret = it },
+                    label = { Text("초대 비밀번호") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors,
+                    singleLine = true
+                )
+                Text(
+                    "QR 찍기",
+                    color = InkMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clickable {
+                            scanLauncher.launch(
+                                ScanOptions()
+                                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                    .setPrompt("초대 QR을 비추세요")
+                                    .setBeepEnabled(false)
+                            )
+                        }
+                        .padding(vertical = 4.dp)
+                )
+                scanNote?.let { Text(it, color = InkMuted, fontSize = 12.sp) }
+            }
             OutlinedTextField(
                 value = nickname,
                 onValueChange = { nickname = it },
@@ -155,22 +213,24 @@ fun JoinScreen(controller: IntercomController) {
                 singleLine = true
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoleDropdown(
-                    value = role,
-                    onChange = {
-                        role = it
-                        channel = it.defaultChannel
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = fieldColors
-                )
-                ChannelDropdown(
-                    value = channel,
-                    onChange = { channel = it },
-                    modifier = Modifier.weight(1f),
-                    colors = fieldColors
-                )
+            if (!hostScreen) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RoleDropdown(
+                        value = role,
+                        onChange = {
+                            role = it
+                            channel = it.defaultChannel
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = fieldColors
+                    )
+                    ChannelDropdown(
+                        value = channel,
+                        onChange = { channel = it },
+                        modifier = Modifier.weight(1f),
+                        colors = fieldColors
+                    )
+                }
             }
 
             Text(
@@ -214,23 +274,25 @@ fun JoinScreen(controller: IntercomController) {
 
             val canSubmit = !joining &&
                 serverUrl.isNotBlank() &&
-                roomId.isNotBlank() &&
-                nickname.isNotBlank() &&
-                inviteSecret.trim().length >= 4
+                (hostScreen || (inviteSecret.trim().length >= 4 && nickname.isNotBlank()))
 
             Button(
                 onClick = {
-                    controller.join(
-                        JoinFormValues(
-                            serverUrl = serverUrl.trim().trimEnd('/'),
-                            roomId = roomId.trim().uppercase(),
-                            nickname = nickname.trim(),
-                            entryMode = entryMode,
-                            inviteSecret = inviteSecret.trim(),
-                            role = role,
-                            channel = channel
+                    if (hostScreen) {
+                        startHost()
+                    } else {
+                        controller.join(
+                            JoinFormValues(
+                                serverUrl = serverUrl.trim().trimEnd('/'),
+                                roomId = "",
+                                nickname = nickname.trim(),
+                                entryMode = EntryMode.JOIN,
+                                inviteSecret = inviteSecret.trim(),
+                                role = role,
+                                channel = channel
+                            )
                         )
-                    )
+                    }
                 },
                 enabled = canSubmit,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -242,9 +304,9 @@ fun JoinScreen(controller: IntercomController) {
             ) {
                 Text(
                     when {
-                        joining && entryMode == EntryMode.HOST -> "방 여는 중…"
+                        joining && hostScreen -> "총괄 세션 시작 중…"
                         joining -> "입장 중…"
-                        entryMode == EntryMode.HOST -> "방 만들기 (마이크 허용)"
+                        hostScreen -> "총괄로 시작 (마이크 허용)"
                         else -> "입장 (마이크 허용)"
                     }
                 )
@@ -253,7 +315,6 @@ fun JoinScreen(controller: IntercomController) {
     }
 }
 
-/** BuildConfig(배포) → debug 로컬 폴백. Funnel/LAN IP 소스 하드코딩 금지. */
 private fun defaultSignalingUrl(): String {
     val fromBuild = BuildConfig.SIGNALING_URL.trim().trimEnd('/')
     if (fromBuild.isNotEmpty()) return fromBuild

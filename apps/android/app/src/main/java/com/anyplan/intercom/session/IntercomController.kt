@@ -113,6 +113,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _pendingRoom = MutableStateFlow<String?>(null)
     val pendingRoom: StateFlow<String?> = _pendingRoom.asStateFlow()
 
+    private val _pendingInvite = MutableStateFlow<String?>(null)
+    val pendingInvite: StateFlow<String?> = _pendingInvite.asStateFlow()
+
+    private val _inviteSecret = MutableStateFlow("")
+    val inviteSecret: StateFlow<String> = _inviteSecret.asStateFlow()
+
+    private val _isHostSession = MutableStateFlow(false)
+    val isHostSession: StateFlow<Boolean> = _isHostSession.asStateFlow()
+
     val routeLabel = audio.routeLabel
     val micLevel = webrtc.micLevel
     val overallBadge = webrtc.overallBadge
@@ -149,6 +158,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         _pendingRoom.value = room?.trim()?.uppercase()
     }
 
+    fun setPendingInvite(secret: String?) {
+        _pendingInvite.value = secret?.trim()?.takeIf { it.length >= 4 }
+    }
+
+    private fun hostInvitePrefs(): String =
+        prefs.getString(KEY_HOST_INVITE, "")?.trim().orEmpty()
+
+    fun loadHostInvite(): String = hostInvitePrefs()
+
     fun setCaptionSize(size: CaptionSize) {
         _captionSize.value = size
     }
@@ -167,13 +185,21 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 IntercomForegroundService.start(getApplication())
                 speech.prepare()
 
-                val roomId = values.roomId.trim().uppercase()
-                val token = mintJoinToken(
+                val minted = mintJoinToken(
                     values.serverUrl,
-                    roomId,
+                    values.roomId,
                     values.inviteSecret,
                     values.entryMode
                 )
+                val roomId = minted.roomId
+                val stored = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+                joinValues = stored
+                _inviteSecret.value = minted.inviteSecret
+                _isHostSession.value = values.entryMode == EntryMode.HOST
+                if (values.entryMode == EntryMode.HOST && minted.inviteSecret.length >= 4) {
+                    prefs.edit().putString(KEY_HOST_INVITE, minted.inviteSecret).apply()
+                }
+                val token = minted.token
                 joinToken = token
                 val ice = fetchIceConfig(values.serverUrl, peerId, token, roomId)
                 webrtc.applyIceConfig(ice)
@@ -185,7 +211,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
                 val (self, room) = signaling.join(
                     roomId = roomId,
-                    nickname = values.nickname.trim(),
+                    nickname = stored.nickname.trim(),
                     role = values.role,
                     channel = values.channel,
                     peerId = peerId,
@@ -214,6 +240,8 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         audio.tearDown()
         IntercomForegroundService.stop(getApplication())
         _joined.value = false
+        _isHostSession.value = false
+        _inviteSecret.value = ""
         _self.value = null
         _room.value = null
         _captions.value = emptyList()
@@ -414,13 +442,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private suspend fun rejoin() {
         val values = joinValues ?: return
         try {
-            val roomId = values.roomId.uppercase()
-            val token = mintJoinToken(
+            val minted = mintJoinToken(
                 values.serverUrl,
-                roomId,
+                values.roomId,
                 values.inviteSecret,
                 values.entryMode
             )
+            val roomId = minted.roomId
+            joinValues = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+            val token = minted.token
             joinToken = token
             if (!signaling.isConnected) {
                 signaling.connect(values.serverUrl)
@@ -517,18 +547,22 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         error("서버 연결 시간 초과")
     }
 
+    private data class MintedJoin(val token: String, val roomId: String, val inviteSecret: String)
+
     private suspend fun mintJoinToken(
         serverUrl: String,
         roomId: String,
         inviteSecret: String,
         entryMode: EntryMode
-    ): String = withContext(Dispatchers.IO) {
+    ): MintedJoin = withContext(Dispatchers.IO) {
         val base = serverUrl.trimEnd('/')
-        val path = if (entryMode == EntryMode.HOST) "host" else "join-token"
-        val url = "$base/api/rooms/${java.net.URLEncoder.encode(roomId, "UTF-8")}/$path"
         val secret = inviteSecret.trim()
-        if (secret.length < 4) error("초대 비밀번호는 4자 이상이어야 합니다")
-        val payload = JSONObject().put("inviteSecret", secret)
+        if (entryMode != EntryMode.HOST && secret.length < 4) {
+            error("초대 비밀번호는 4자 이상이어야 합니다")
+        }
+        val url = if (entryMode == EntryMode.HOST) "$base/api/host" else "$base/api/join-token"
+        val payload = JSONObject()
+        if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
         http.newCall(req).execute().use { resp ->
@@ -537,7 +571,11 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
                 error(obj?.optString("message") ?: "초대 비밀번호를 확인하세요")
             }
-            obj.optString("token").ifBlank { error("입장 티켓이 비어 있습니다") }
+            val token = obj.optString("token").ifBlank { error("입장 티켓이 비어 있습니다") }
+            val resolvedRoom = obj.optString("roomId").ifBlank { roomId }.trim().uppercase()
+            if (resolvedRoom.isBlank()) error("방을 찾지 못했습니다")
+            val resolvedSecret = obj.optString("inviteSecret").ifBlank { secret }
+            MintedJoin(token, resolvedRoom, resolvedSecret)
         }
     }
 
@@ -588,6 +626,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val KEY_PEER = "peerId"
+        private const val KEY_HOST_INVITE = "hostInvite"
 
         private fun createSecurePrefs(app: Application): SharedPreferences {
             return runCatching {

@@ -2,10 +2,10 @@
 
 /**
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
- * 입장 UI — 공연용 역할(총괄·부서감독·팀원). 게스트 없음.
- * 상황실은 ?ops= 관리자 발급 링크만.
+ * 입장 UI — 호스트는 총괄로 바로 시작. 참가자는 비밀번호·QR·문자 링크.
+ * 상황실은 ?ops= 관리자 발급 링크만. 방 번호는 화면에 쓰지 않음.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FEATURE_FLAGS_GENERAL,
   PERFORMANCE_DEPT_BY_SLOT,
@@ -18,23 +18,27 @@ import {
 } from "@intercom/types";
 import type { JoinFormValues } from "@/hooks/useIntercomSession";
 import { fetchFeaturesCached } from "@/lib/presetsCache";
-import { defaultSignalingUrl, inviteStatusUrl, opsLinkUrl } from "@/lib/signalingUrl";
+import { loadHostInviteSecret } from "@/lib/hostSession";
+import { parseInvitePayload } from "@/lib/inviteLink";
+import { defaultSignalingUrl, opsLinkBySecretUrl } from "@/lib/signalingUrl";
 
 export function JoinForm({
   initialRoom,
   initialOpsToken,
+  initialInviteSecret,
   joining,
   error,
   onJoin,
 }: {
   initialRoom: string;
-  /** 관리자가 발급한 상황실 링크 토큰 (?ops=) */
   initialOpsToken?: string;
+  initialInviteSecret?: string;
   joining: boolean;
   error: string | null;
   onJoin: (values: JoinFormValues) => void;
 }) {
   const opsMode = Boolean(initialOpsToken?.trim());
+  const inviteFromLink = Boolean(initialInviteSecret?.trim());
   const [serverUrl, setServerUrl] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem("intercom.signalingURL")?.trim();
@@ -47,20 +51,24 @@ export function JoinForm({
       ? (window.localStorage.getItem("intercom.signalingURL")?.trim() || defaultSignalingUrl())
       : defaultSignalingUrl()).trim(),
   );
-  const [roomId, setRoomId] = useState(initialRoom);
   const [nickname, setNickname] = useState("");
-  const [entryMode, setEntryMode] = useState<"host" | "join">(opsMode ? "join" : "join");
-  const [inviteSecret, setInviteSecret] = useState("");
+  const [screen, setScreen] = useState<"host" | "join">(
+    opsMode || inviteFromLink ? "join" : "host",
+  );
+  const [inviteSecret, setInviteSecret] = useState(initialInviteSecret?.trim() || "");
   const [roleOptionId, setRoleOptionId] = useState("crew");
   const [parentPeerId, setParentPeerId] = useState("");
   const [features, setFeatures] = useState<IntercomFeatureFlags>(FEATURE_FLAGS_GENERAL);
   const [featuresNote, setFeaturesNote] = useState<string | null>(null);
-  const [hostedNote, setHostedNote] = useState<string | null>(null);
   const [opsLinkNote, setOpsLinkNote] = useState<string | null>(null);
   const [opsLinkBusy, setOpsLinkBusy] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
+  const autoHostTried = useRef(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   const joinOptions = useMemo(
-    () => performanceJoinOptions(features),
+    () => performanceJoinOptions(features).filter((o) => o.role !== "lead"),
     [features],
   );
 
@@ -106,52 +114,43 @@ export function JoinForm({
     };
   }, [serverUrl]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const startHost = () => {
     const url = serverUrl.trim().replace(/\/$/, "");
-    const rid = roomId.trim().toUpperCase();
-    if (!url || !rid || opsMode) {
-      setHostedNote(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const res = await fetch(inviteStatusUrl(url, rid), {
-            signal: AbortSignal.timeout(5000),
-          });
-          if (!res.ok) throw new Error("status");
-          const body = (await res.json()) as { hosted?: boolean };
-          if (cancelled) return;
-          if (body.hosted) {
-            setHostedNote("이 방은 이미 열려 있습니다. 「입장」으로 초대 비밀번호를 입력하세요.");
-            setEntryMode((m) => (m === "host" ? "join" : m));
-          } else {
-            setHostedNote("아직 열린 방이 아닙니다. 초대자는 「방 만들기」로 비밀번호를 정하세요.");
-          }
-        } catch {
-          if (!cancelled) setHostedNote(null);
-        }
-      })();
-    }, 400);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [serverUrl, roomId, opsMode]);
+    if (!url || joining) return;
+    onJoin({
+      serverUrl: url,
+      roomId: "",
+      nickname: nickname.trim() || "총괄",
+      entryMode: "host",
+      inviteSecret: loadHostInviteSecret() || undefined,
+      role: "lead",
+      channel: "ALL",
+    });
+  };
+
+  useEffect(() => {
+    if (opsMode || inviteFromLink || screen !== "host") return;
+    const desktop = typeof window !== "undefined" && window.intercomDesktop?.isDesktop;
+    if (!desktop || autoHostTried.current || joining) return;
+    autoHostTried.current = true;
+    startHost();
+    // 데스크톱 앱을 바로 켜면 호스트(총괄) 세션 시작
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opsMode, inviteFromLink, screen, joining, serverUrl]);
 
   const needsParent =
+    screen === "join" &&
     !opsMode &&
     features.roleTree &&
     selectedOption.role === "crew";
-  const canSubmit = useMemo(() => {
+  const canSubmitJoin = useMemo(() => {
     if (opsMode) {
       return Boolean(
-        serverUrl.trim() && roomId.trim() && nickname.trim() && initialOpsToken?.trim(),
+        serverUrl.trim() && initialRoom.trim() && nickname.trim() && initialOpsToken?.trim(),
       ) && !joining;
     }
     return (
-      Boolean(serverUrl.trim() && roomId.trim() && nickname.trim() && inviteSecret.trim()) &&
+      Boolean(serverUrl.trim() && nickname.trim() && inviteSecret.trim()) &&
       inviteSecret.trim().length >= 4 &&
       !joining &&
       (!needsParent || parentPeerId.trim())
@@ -159,7 +158,7 @@ export function JoinForm({
   }, [
     opsMode,
     serverUrl,
-    roomId,
+    initialRoom,
     nickname,
     inviteSecret,
     joining,
@@ -170,15 +169,14 @@ export function JoinForm({
 
   const issueOpsLink = async () => {
     const url = serverUrl.trim().replace(/\/$/, "");
-    const rid = roomId.trim().toUpperCase();
-    if (!url || !rid || inviteSecret.trim().length < 4) {
-      setOpsLinkNote("방 번호와 초대 비밀번호(4자 이상)가 필요합니다.");
+    if (!url || inviteSecret.trim().length < 4) {
+      setOpsLinkNote("초대 비밀번호(4자 이상)가 필요합니다.");
       return;
     }
     setOpsLinkBusy(true);
     setOpsLinkNote(null);
     try {
-      const res = await fetch(opsLinkUrl(url, rid), {
+      const res = await fetch(opsLinkBySecretUrl(url), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ inviteSecret: inviteSecret.trim() }),
@@ -197,9 +195,9 @@ export function JoinForm({
       const full = `${origin}/?${body.query}`;
       try {
         await navigator.clipboard.writeText(full);
-        setOpsLinkNote(`상황실 링크를 복사했습니다.\n${full}`);
+        setOpsLinkNote("상황실 링크를 복사했습니다. 감독에게 이 링크만 전달하세요.");
       } catch {
-        setOpsLinkNote(`상황실 링크:\n${full}`);
+        setOpsLinkNote("상황실 링크를 복사하지 못했습니다.");
       }
     } catch (e) {
       setOpsLinkNote(e instanceof Error ? e.message : "상황실 링크 발급 실패");
@@ -207,6 +205,75 @@ export function JoinForm({
       setOpsLinkBusy(false);
     }
   };
+
+  const applyScanned = (raw: string) => {
+    const parsed = parseInvitePayload(raw);
+    if (parsed.signalingUrl) {
+      setServerUrl(parsed.signalingUrl);
+    }
+    if (parsed.inviteSecret) {
+      setInviteSecret(parsed.inviteSecret);
+      setScreen("join");
+      setScanNote("QR에서 초대 비밀번호를 읽었습니다.");
+      return;
+    }
+    setScanNote("QR에서 초대 정보를 찾지 못했습니다.");
+  };
+
+  useEffect(() => {
+    if (!scanning) return;
+    let stream: MediaStream | null = null;
+    let timer = 0;
+    let cancelled = false;
+    const Detector = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => { detect: (src: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>> } }).BarcodeDetector;
+    void (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        if (!Detector) {
+          setScanNote("이 브라우저는 QR 인식을 지원하지 않습니다. 카메라 앱으로 찍거나 비밀번호를 입력하세요.");
+          return;
+        }
+        const detector = new Detector({ formats: ["qr_code"] });
+        const tick = async () => {
+          if (cancelled || !videoRef.current) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            const raw = codes[0]?.rawValue;
+            if (raw) {
+              applyScanned(raw);
+              setScanning(false);
+              return;
+            }
+          } catch {
+            /* 다음 프레임 */
+          }
+          timer = window.setTimeout(() => {
+            void tick();
+          }, 250);
+        };
+        void tick();
+      } catch {
+        setScanNote("카메라를 열지 못했습니다. 비밀번호를 입력하세요.");
+        setScanning(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [scanning]);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 py-10">
@@ -216,13 +283,12 @@ export function JoinForm({
         <p className="mt-2 text-sm text-ink-muted">
           {opsMode
             ? "상황실 링크로 입장합니다. 닉네임만 입력하면 됩니다."
-            : "방 번호와 초대 비밀번호만으로 들어갑니다. 서버 주소는 자동으로 맞춥니다."}
+            : screen === "host"
+              ? "앱을 연 호스트는 총괄로 바로 시작합니다. 참가자는 비밀번호·QR·문자 링크로 들어옵니다."
+              : "초대 비밀번호만 입력하거나 QR을 찍으면 됩니다. 서버 주소는 자동으로 맞춥니다."}
         </p>
         {featuresNote ? (
           <p className="mt-2 text-xs text-ink-muted">{featuresNote}</p>
-        ) : null}
-        {hostedNote && !opsMode ? (
-          <p className="mt-2 text-xs text-ink-muted">{hostedNote}</p>
         ) : null}
         {!serverUrl.trim() ? (
           <p className="mt-2 text-xs text-amber-200/90">
@@ -235,11 +301,11 @@ export function JoinForm({
         className="space-y-4 rounded-2xl border border-ink-line bg-ink-panel/90 p-5 shadow-[0_20px_60px_rgba(0,0,0,0.35)]"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!canSubmit) return;
           if (opsMode) {
+            if (!canSubmitJoin) return;
             onJoin({
               serverUrl: serverUrl.trim().replace(/\/$/, ""),
-              roomId: roomId.trim().toUpperCase(),
+              roomId: initialRoom.trim().toUpperCase(),
               nickname: nickname.trim(),
               entryMode: "join",
               opsToken: initialOpsToken!.trim(),
@@ -248,11 +314,16 @@ export function JoinForm({
             });
             return;
           }
+          if (screen === "host") {
+            startHost();
+            return;
+          }
+          if (!canSubmitJoin) return;
           onJoin({
             serverUrl: serverUrl.trim().replace(/\/$/, ""),
-            roomId: roomId.trim().toUpperCase(),
+            roomId: "",
             nickname: nickname.trim(),
-            entryMode,
+            entryMode: "join",
             inviteSecret: inviteSecret.trim(),
             role: selectedOption.role,
             channel: selectedOption.channel || "ALL",
@@ -263,29 +334,29 @@ export function JoinForm({
       >
         {!opsMode ? (
           <fieldset className="space-y-2">
-            <legend className="text-xs text-ink-muted">입장 방식</legend>
+            <legend className="text-xs text-ink-muted">시작 방식</legend>
             <div className="flex gap-2">
               <button
                 type="button"
                 className={`flex-1 rounded-xl border px-3 py-2.5 text-sm ${
-                  entryMode === "host"
+                  screen === "host"
                     ? "border-ink-accent bg-ink-accent/20 text-ink-text"
                     : "border-ink-line bg-ink-bg text-ink-muted"
                 }`}
-                onClick={() => setEntryMode("host")}
+                onClick={() => setScreen("host")}
               >
-                방 만들기 (초대자)
+                총괄로 시작
               </button>
               <button
                 type="button"
                 className={`flex-1 rounded-xl border px-3 py-2.5 text-sm ${
-                  entryMode === "join"
+                  screen === "join"
                     ? "border-ink-accent bg-ink-accent/20 text-ink-text"
                     : "border-ink-line bg-ink-bg text-ink-muted"
                 }`}
-                onClick={() => setEntryMode("join")}
+                onClick={() => setScreen("join")}
               >
-                입장
+                비밀번호로 입장
               </button>
             </div>
           </fieldset>
@@ -295,34 +366,42 @@ export function JoinForm({
           </p>
         )}
 
-        <label className="block space-y-1.5">
-          <span className="text-xs text-ink-muted">방 번호</span>
-          <input
-            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 uppercase tracking-widest outline-none ring-ink-accent focus:ring-2"
-            value={roomId}
-            onChange={(e) => setRoomId(e.target.value.toUpperCase())}
-            placeholder="ABCD"
-            autoComplete="off"
-            readOnly={opsMode}
-          />
-        </label>
+        {screen === "join" && !opsMode ? (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-xs text-ink-muted">초대 비밀번호</span>
+              <input
+                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+                type="password"
+                value={inviteSecret}
+                onChange={(e) => setInviteSecret(e.target.value)}
+                placeholder="4자 이상"
+                autoComplete="off"
+              />
+            </label>
+            <button
+              type="button"
+              className="w-full rounded-xl border border-ink-line px-3 py-2 text-sm"
+              onClick={() => setScanning((v) => !v)}
+            >
+              {scanning ? "QR 스캔 중지" : "QR 찍기"}
+            </button>
+            {scanning ? (
+              <video
+                ref={videoRef}
+                className="h-48 w-full rounded-xl bg-black object-cover"
+                muted
+                playsInline
+              />
+            ) : null}
+            {scanNote ? <p className="text-xs text-ink-muted">{scanNote}</p> : null}
+          </>
+        ) : null}
 
-        {!opsMode ? (
-          <label className="block space-y-1.5">
-            <span className="text-xs text-ink-muted">
-              {entryMode === "host"
-                ? "초대 비밀번호 (이 방에서 쓸 비밀번호를 정하세요)"
-                : "초대 비밀번호 (초대자에게 받은 비밀번호)"}
-            </span>
-            <input
-              className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-              type="password"
-              value={inviteSecret}
-              onChange={(e) => setInviteSecret(e.target.value)}
-              placeholder="4자 이상"
-              autoComplete="off"
-            />
-          </label>
+        {screen === "host" && !opsMode ? (
+          <p className="rounded-xl border border-ink-line bg-ink-bg/60 px-3 py-2 text-sm text-ink-muted">
+            역할: {ROLE_LABELS.lead} (공연 트리 총괄). 시작하면 참가자용 QR과 문자 링크가 나옵니다.
+          </p>
         ) : null}
 
         <label className="block space-y-1.5">
@@ -331,12 +410,12 @@ export function JoinForm({
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
-            placeholder={opsMode ? "상황실" : "CAM1"}
+            placeholder={opsMode ? "상황실" : screen === "host" ? "총괄" : "CAM1"}
             autoComplete="nickname"
           />
         </label>
 
-        {!opsMode ? (
+        {screen === "join" && !opsMode ? (
           <label className="block space-y-1.5">
             <span className="text-xs text-ink-muted">역할 (공연용)</span>
             <select
@@ -374,14 +453,14 @@ export function JoinForm({
           </label>
         ) : null}
 
-        {!opsMode && features.situationRoom ? (
+        {screen === "join" && !opsMode && features.situationRoom ? (
           <div className="space-y-2 rounded-xl border border-ink-line bg-ink-bg/60 p-3">
             <p className="text-xs text-ink-muted">
-              상황실 링크는 관리자(초대 비밀번호)만 발급합니다. 감독에게 이 링크만 전달하세요.
+              상황실 링크는 초대 비밀번호로 발급합니다. 감독에게 이 링크만 전달하세요.
             </p>
             <button
               type="button"
-              disabled={opsLinkBusy || inviteSecret.trim().length < 4 || !roomId.trim()}
+              disabled={opsLinkBusy || inviteSecret.trim().length < 4}
               onClick={() => void issueOpsLink()}
               className="w-full rounded-xl border border-violet-400/40 px-3 py-2 text-sm text-violet-100 disabled:opacity-50"
             >
@@ -438,19 +517,24 @@ export function JoinForm({
 
         <button
           type="submit"
-          disabled={!canSubmit}
+          disabled={
+            joining ||
+            !serverUrl.trim() ||
+            (screen === "join" && !canSubmitJoin) ||
+            (opsMode && !canSubmitJoin)
+          }
           className="w-full rounded-xl bg-ink-accent px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
         >
           {joining
             ? opsMode
               ? "상황실 입장 중…"
-              : entryMode === "host"
-                ? "방 여는 중…"
+              : screen === "host"
+                ? "총괄 세션 시작 중…"
                 : "입장 중…"
             : opsMode
               ? "상황실 입장"
-              : entryMode === "host"
-                ? "방 만들기"
+              : screen === "host"
+                ? "총괄로 시작"
                 : "입장"}
         </button>
       </form>

@@ -816,21 +816,27 @@ export interface RoomJoinPayload {
   parentPeerId?: string;
 }
 
-/** POST /api/rooms/:roomId/join-token 응답 */
+/** POST /api/rooms/:roomId/join-token 또는 POST /api/join-token 응답 */
 export interface JoinTokenResponse {
   ok: true;
   token: string;
   /** Unix 초 */
   exp: number;
+  /** 비밀번호만으로 입장할 때 서버가 찾은 방(내부용, UI 비노출) */
+  roomId?: string;
 }
 
-/** POST /api/rooms/:roomId/host 응답 — 초대자가 방 비밀번호를 정함 */
+/** POST /api/rooms/:roomId/host 또는 POST /api/host 응답 */
 export interface HostRoomResponse {
   ok: true;
   token: string;
   exp: number;
   /** true면 이번에 새로 비밀번호를 저장함 */
   created: boolean;
+  /** 서버가 정한 내부 방 번호(UI 비노출) */
+  roomId?: string;
+  /** 호스트에게만 한 번 돌려주는 초대 비밀번호(QR·문자용) */
+  inviteSecret?: string;
 }
 
 /** GET /api/rooms/:roomId/invite-status */

@@ -13,8 +13,11 @@ import { config } from "./config";
 import { buildIceConfig } from "./ice";
 import {
   tryHostRoom,
+  tryHostSession,
   tryIssueOpsLink,
+  tryIssueOpsLinkBySecret,
   tryMintJoinToken,
+  tryMintJoinTokenBySecret,
   verifyAdminOrBuyer,
   verifyJoinToken,
 } from "./joinToken";
@@ -118,6 +121,74 @@ export function createHttpApp() {
       externalMirror: getExternalMirrorInfo(),
     };
     res.json(body);
+  });
+
+  /**
+   * 호스트(앱을 바로 켠 총괄): 방 번호 없이 세션 시작.
+   * 초대 비밀번호는 서버가 만들거나, 재시작이면 이전 비밀번호로 같은 방에 붙음.
+   */
+  app.post("/api/host", (req, res) => {
+    const body = (req.body || {}) as { inviteSecret?: string };
+    const result = tryHostSession(body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      created: result.created,
+      roomId: result.roomId,
+      inviteSecret: result.inviteSecret,
+    });
+  });
+
+  /** 입장자: 방 번호 없이 초대 비밀번호만 */
+  app.post("/api/join-token", (req, res) => {
+    const body = (req.body || {}) as { inviteSecret?: string };
+    const result = tryMintJoinTokenBySecret(body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      roomId: result.roomId,
+    });
+  });
+
+  /** 상황실 링크 — 방 번호 없이 초대 비밀번호로 발급 */
+  app.post("/api/ops-link", (req, res) => {
+    const body = (req.body || {}) as { inviteSecret?: string; adminToken?: string };
+    const result = tryIssueOpsLinkBySecret(
+      body,
+      req.header("authorization") || req.header("x-admin-token"),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      opsToken: result.opsToken,
+      exp: result.exp,
+      query: result.query,
+    });
   });
 
   /**

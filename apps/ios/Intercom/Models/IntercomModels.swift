@@ -26,7 +26,7 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
 
     /// 일반 입장 피커 — 게스트·상황실(링크 전용) 제외
     static var joinPickerCases: [IntercomRole] {
-        [.lead, .mid, .crew]
+        [.mid, .crew]
     }
 
     var badgeColorHex: String {
@@ -420,9 +420,9 @@ struct JoinFormValues {
     var serverURL: String
     var roomId: String
     var nickname: String
-    /// host: 초대자가 방 비밀번호 설정 / join: 입장
+    /// host: 앱을 연 총괄 / join: 비밀번호 입장
     var entryMode: EntryMode = .join
-    /// 초대자·입장자가 입력한 방 초대 비밀번호
+    /// 초대자·입장자가 쓰는 초대 비밀번호
     var inviteSecret: String = ""
     var role: IntercomRole
     var channel: ChannelId
@@ -434,4 +434,12 @@ struct JoinTokenResponse: Decodable {
     let exp: Int?
     let created: Bool?
     let message: String?
+    let roomId: String?
+    let inviteSecret: String?
+}
+
+struct MintedJoin {
+    let token: String
+    let roomId: String
+    let inviteSecret: String
 }

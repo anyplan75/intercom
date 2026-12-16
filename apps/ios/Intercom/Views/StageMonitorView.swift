@@ -25,7 +25,7 @@ struct StageMonitorView: View {
                             .font(.caption2.weight(.semibold))
                             .tracking(2)
                             .foregroundStyle(.white.opacity(0.5))
-                        Text("Room \(controller.room?.roomId ?? "")")
+                        Text("스테이지 모니터")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.7))
                     }

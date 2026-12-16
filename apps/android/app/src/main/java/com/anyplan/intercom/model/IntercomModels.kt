@@ -23,7 +23,7 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
 
     companion object {
         /** 일반 입장 피커 — 게스트·상황실(링크 전용) 제외 */
-        val joinPickerEntries: List<IntercomRole> = listOf(LEAD, MID, CREW)
+        val joinPickerEntries: List<IntercomRole> = listOf(MID, CREW)
 
         fun fromWire(value: String): IntercomRole = when (value) {
             "lead", "director", "switcher", "commander" -> LEAD

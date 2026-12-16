@@ -36,7 +36,15 @@ import {
   fetchMacrosPreset,
   type MacroItem,
 } from "@/lib/presetsCache";
-import { featuresUrl, hostRoomUrl, iceConfigUrl, joinTokenUrl } from "@/lib/signalingUrl";
+import {
+  featuresUrl,
+  hostRoomUrl,
+  hostSessionUrl,
+  iceConfigUrl,
+  joinTokenBySecretUrl,
+  joinTokenUrl,
+} from "@/lib/signalingUrl";
+import { saveHostInviteSecret } from "@/lib/hostSession";
 import { loadOrCreatePeerId } from "@/lib/peerStorage";
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
 import {
@@ -106,6 +114,9 @@ export interface UseIntercomSessionResult {
   remoteAudioAttached: number;
   join: (values: JoinFormValues) => Promise<void>;
   leave: () => void;
+  /** 호스트가 받은 초대 비밀번호(QR·문자). 참가자는 입력값 */
+  inviteSecret: string;
+  isHostSession: boolean;
   setChannel: (channel: ChannelId) => void;
   setTally: (targetPeerId: string, tally: TallyState) => void;
   startAllCall: () => void;
@@ -154,6 +165,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     null,
   );
   const [macros, setMacros] = useState<MacroItem[]>([]);
+  const [inviteSecret, setInviteSecret] = useState("");
+  const [isHostSession, setIsHostSession] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const joinTokenRef = useRef<string | null>(null);
@@ -316,6 +329,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     setJoined(false);
     setSelf(null);
     setRoom(null);
+    setInviteSecret("");
+    setIsHostSession(false);
     selfRef.current = null;
     roomRef.current = null;
   }, [stopClipPlayback]);
@@ -334,23 +349,29 @@ export function useIntercomSession(): UseIntercomSessionResult {
         meterRef.current = new LevelMeter(ctx);
         meterRef.current.attach(stream);
 
-        const roomIdNorm = values.roomId.trim().toUpperCase();
+        let roomIdNorm = values.roomId.trim().toUpperCase();
         const opsToken = values.opsToken?.trim();
         const mode = values.entryMode === "host" ? "host" : "join";
-        if (!opsToken && !values.inviteSecret?.trim() && mode === "host") {
-          throw new Error("초대자가 정할 초대 비밀번호를 입력하세요 (4자 이상)");
+        const secretIn = values.inviteSecret?.trim() || "";
+        if (!opsToken && mode !== "host" && secretIn.length < 4) {
+          throw new Error("초대 비밀번호를 입력하세요 (4자 이상)");
         }
-        const tokenUrl =
-          mode === "host" && !opsToken
-            ? hostRoomUrl(values.serverUrl, roomIdNorm)
-            : joinTokenUrl(values.serverUrl, roomIdNorm);
+        const tokenUrl = opsToken
+          ? joinTokenUrl(values.serverUrl, roomIdNorm)
+          : mode === "host"
+            ? roomIdNorm
+              ? hostRoomUrl(values.serverUrl, roomIdNorm)
+              : hostSessionUrl(values.serverUrl)
+            : roomIdNorm
+              ? joinTokenUrl(values.serverUrl, roomIdNorm)
+              : joinTokenBySecretUrl(values.serverUrl);
         const tokenRes = await fetch(tokenUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
             opsToken
               ? { opsToken }
-              : { inviteSecret: values.inviteSecret || undefined },
+              : { inviteSecret: secretIn || undefined },
           ),
           signal: AbortSignal.timeout(12000),
         });
@@ -364,11 +385,24 @@ export function useIntercomSession(): UseIntercomSessionResult {
               (opsToken
                 ? "상황실 링크로 입장하지 못했습니다 (링크·만료를 확인하세요)"
                 : mode === "host"
-                  ? "방을 열지 못했습니다 (초대 비밀번호를 확인하세요)"
+                  ? "세션을 시작하지 못했습니다"
                   : "입장 티켓을 받지 못했습니다 (초대 비밀번호를 확인하세요)"),
           );
         }
         joinTokenRef.current = tokenBody.token;
+        if ("roomId" in tokenBody && tokenBody.roomId) {
+          roomIdNorm = String(tokenBody.roomId).trim().toUpperCase();
+        }
+        const secretOut =
+          ("inviteSecret" in tokenBody && tokenBody.inviteSecret
+            ? String(tokenBody.inviteSecret)
+            : secretIn) || "";
+        values.roomId = roomIdNorm;
+        values.inviteSecret = secretOut;
+        joinValuesRef.current = values;
+        setInviteSecret(secretOut);
+        setIsHostSession(mode === "host" && !opsToken);
+        if (mode === "host" && secretOut) saveHostInviteSecret(secretOut);
 
         const peerId = loadOrCreatePeerId();
         const iceRes = await fetch(
@@ -506,10 +540,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
               const rid = v.roomId.trim().toUpperCase();
               const ops = v.opsToken?.trim();
               const mode = v.entryMode === "host" ? "host" : "join";
-              const tokenUrl =
-                mode === "host" && !ops
-                  ? hostRoomUrl(v.serverUrl, rid)
-                  : joinTokenUrl(v.serverUrl, rid);
+              const tokenUrl = ops
+                ? joinTokenUrl(v.serverUrl, rid)
+                : mode === "host"
+                  ? hostSessionUrl(v.serverUrl)
+                  : joinTokenBySecretUrl(v.serverUrl);
               const tr = await fetch(tokenUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -523,6 +558,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
               const tb = (await tr.json()) as JoinTokenResponse | HostRoomResponse;
               if (!tr.ok || !tb.token) throw new Error("재입장 티켓 실패");
               joinTokenRef.current = tb.token;
+              if (tb.roomId) v.roomId = tb.roomId;
+              if ("inviteSecret" in tb && tb.inviteSecret) {
+                v.inviteSecret = tb.inviteSecret;
+                setInviteSecret(tb.inviteSecret);
+              }
             } catch {
               setError("재입장 티켓을 받지 못했습니다");
               return;
@@ -984,6 +1024,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
     remoteAudioAttached,
     join,
     leave,
+    inviteSecret,
+    isHostSession,
     setChannel,
     setTally,
     startAllCall,

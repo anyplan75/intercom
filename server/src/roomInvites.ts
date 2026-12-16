@@ -89,6 +89,68 @@ export function roomInviteExists(roomId: string): boolean {
   return getRecord(roomId) !== null;
 }
 
+/** 디스크에 있는 방 초대를 메모리로 올림 — 비밀번호만으로 방을 찾을 때 씀 */
+function loadAllInvites(): void {
+  ensureDir();
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(storeDir());
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const rid = name.slice(0, -5).trim().toUpperCase();
+    if (rid) getRecord(rid);
+  }
+}
+
+/**
+ * 초대 비밀번호로 열린 방을 찾음.
+ * 같은 비밀번호가 여러 방에 있으면 쓰지 않음(충돌).
+ */
+export function findRoomIdByInviteSecret(secret: string): string | null {
+  const invite = secret.trim();
+  if (invite.length < 4) return null;
+  loadAllInvites();
+  const matches: string[] = [];
+  for (const rec of memory.values()) {
+    if (verifyRoomInvite(rec.roomId, invite)) matches.push(rec.roomId);
+  }
+  if (matches.length === 1) return matches[0];
+  return null;
+}
+
+const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function randomFromAlphabet(length: number): string {
+  const bytes = randomBytes(length);
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += INVITE_ALPHABET[bytes[i]! % INVITE_ALPHABET.length];
+  }
+  return out;
+}
+
+/** 아직 안 쓰는 내부 방 번호 */
+export function allocateRoomId(): string {
+  loadAllInvites();
+  for (let i = 0; i < 40; i += 1) {
+    const rid = randomFromAlphabet(6);
+    if (!roomInviteExists(rid)) return rid;
+  }
+  return `R${Date.now().toString(36).toUpperCase()}`.slice(0, 12);
+}
+
+/** 다른 방과 겹치지 않는 초대 비밀번호 */
+export function generateInviteSecret(): string {
+  for (let i = 0; i < 40; i += 1) {
+    const secret = randomFromAlphabet(6);
+    if (!findRoomIdByInviteSecret(secret)) return secret;
+  }
+  return randomBytes(8).toString("hex");
+}
+
 export function verifyRoomInvite(roomId: string, secret: string): boolean {
   const rec = getRecord(roomId);
   if (!rec) return false;
@@ -124,6 +186,14 @@ export function hostSetOrVerifyInvite(
 
   const existing = getRecord(rid);
   if (!existing) {
+    const taken = findRoomIdByInviteSecret(invite);
+    if (taken && taken !== rid) {
+      return {
+        ok: false,
+        code: "invite_taken",
+        message: "이 초대 비밀번호는 다른 열린 방에서 쓰고 있습니다",
+      };
+    }
     const salt = randomBytes(16).toString("hex");
     const hash = hashSecret(invite, salt);
     const now = new Date().toISOString();

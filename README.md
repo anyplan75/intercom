@@ -23,7 +23,7 @@ npm run dev:web      # :3000
 ```
 
 집·외부: `npm run build -w @intercom/web` 후 서버 `:3100`이 웹 정적 파일도 같이 제공합니다. Tailscale Funnel은 `:3100`만 공개합니다. 상세는 `전체구조안내서.md` §8-1.
-웹·서버 URL: `https://juns-macmini.tail894959.ts.net`
+Funnel 주소는 빌드 기본값만 쓰고, 입장 화면에는 방 번호·서버 URL을 보여 주지 않습니다. 호스트는 총괄로 시작하고, 참가자는 비밀번호·QR·문자 링크로 들어옵니다.
 
 ## 실행 (iOS)
 

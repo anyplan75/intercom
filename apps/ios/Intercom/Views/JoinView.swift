@@ -1,15 +1,22 @@
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import AVFoundation
+#else
+import VisionKit
+#endif
 
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var showAdvanced: Bool = Self.defaultServerURL().isEmpty
-    @State private var roomId: String = ""
     @State private var nickname: String = ""
-    @State private var entryMode: EntryMode = .join
+    @State private var screen: HostOrJoin = .host
     @State private var inviteSecret: String = ""
     @State private var role: IntercomRole = .crew
-    @State private var channel: ChannelId = .VIDEO
+    @State private var channel: ChannelId = .ALL
+    @State private var showScanner = false
+    @State private var scanNote: String?
+    @State private var didAutoHost = false
     @FocusState private var signalingURLFocused: Bool
 
     private static let signalingURLDefaultsKey = "intercom.signalingURL"
@@ -25,55 +32,75 @@ struct JoinView: View {
                     Text("스마트인터컴")
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
-                    Text("방 번호와 초대 비밀번호로 입장합니다. 서버 주소는 자동·빌드 설정을 씁니다.")
+                    Text(screen == .host
+                         ? "앱을 연 호스트는 총괄로 바로 시작합니다. 참가자는 비밀번호·QR·문자 링크로 들어옵니다."
+                         : "초대 비밀번호만 입력하거나 QR을 찍으면 됩니다. 서버 주소는 자동·빌드 설정을 씁니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
 
                 card {
-                    field("방 번호", text: $roomId, prompt: "ABCD")
-                        .textInputAutocapitalization(.characters)
-                        .onChange(of: roomId) { newValue in
-                            roomId = newValue.uppercased()
-                        }
-                    Picker("입장 방식", selection: $entryMode) {
-                        Text("방 만들기(초대자)").tag(EntryMode.host)
-                        Text("입장").tag(EntryMode.join)
+                    Picker("시작 방식", selection: $screen) {
+                        Text("총괄로 시작").tag(HostOrJoin.host)
+                        Text("비밀번호로 입장").tag(HostOrJoin.join)
                     }
                     .pickerStyle(.segmented)
-                    SecureField(
-                        entryMode == .host
-                            ? "초대 비밀번호(이 방에서 쓸 비번)"
-                            : "초대 비밀번호(초대자에게 받은 비번)",
-                        text: $inviteSecret
-                    )
-                        .textFieldStyle(.plain)
-                        .padding(12)
-                        .background(IntercomTheme.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    field("닉네임", text: $nickname, prompt: "CAM1")
 
-                    HStack(spacing: 12) {
-                        labeled("역할 그룹") {
-                            Picker("역할 그룹", selection: $role) {
-                                ForEach(IntercomRole.joinPickerCases) { item in
-                                    Text(item.label).tag(item)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .tint(IntercomTheme.text)
-                            .onChange(of: role) { newValue in
-                                channel = newValue.defaultChannel
-                            }
+                    if screen == .host {
+                        Text("역할: 총괄감독 (공연 트리). 시작하면 참가자용 QR과 문자 링크가 나옵니다.")
+                            .font(.caption)
+                            .foregroundStyle(IntercomTheme.muted)
+                    } else {
+                        SecureField("초대 비밀번호", text: $inviteSecret)
+                            .textFieldStyle(.plain)
+                            .padding(12)
+                            .background(IntercomTheme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        Button(showScanner ? "QR 스캔 닫기" : "QR 찍기") {
+                            showScanner.toggle()
                         }
-                        labeled("채널") {
-                            Picker("채널", selection: $channel) {
-                                ForEach(ChannelId.allCases) { item in
-                                    Text(item.label).tag(item)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(IntercomTheme.muted)
+                        if showScanner {
+                            QRScannerView { raw in
+                                applyScanned(raw)
+                                showScanner = false
+                            }
+                            .frame(height: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        if let scanNote {
+                            Text(scanNote)
+                                .font(.caption2)
+                                .foregroundStyle(IntercomTheme.muted)
+                        }
+                    }
+
+                    field("닉네임", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
+
+                    if screen == .join {
+                        HStack(spacing: 12) {
+                            labeled("역할 그룹") {
+                                Picker("역할 그룹", selection: $role) {
+                                    ForEach(IntercomRole.joinPickerCases.filter { $0 != .lead }) { item in
+                                        Text(item.label).tag(item)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(IntercomTheme.text)
+                                .onChange(of: role) { newValue in
+                                    channel = newValue.defaultChannel
                                 }
                             }
-                            .pickerStyle(.menu)
-                            .tint(IntercomTheme.text)
+                            labeled("채널") {
+                                Picker("채널", selection: $channel) {
+                                    ForEach(ChannelId.allCases) { item in
+                                        Text(item.label).tag(item)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(IntercomTheme.text)
+                            }
                         }
                     }
 
@@ -128,22 +155,11 @@ struct JoinView: View {
                     }
 
                     Button {
-                        Task {
-                            await controller.join(
-                                JoinFormValues(
-                                    serverURL: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
-                                    roomId: roomId,
-                                    nickname: nickname,
-                                    entryMode: entryMode,
-                                    inviteSecret: inviteSecret,
-                                    role: role,
-                                    channel: channel
-                                )
-                            )
-                        }
+                        Task { await submit() }
                     } label: {
-                        Text(controller.joining ? "입장 중…" : "입장 (마이크 허용)")
+                        Text(controller.joining
+                             ? (screen == .host ? "총괄 세션 시작 중…" : "입장 중…")
+                             : (screen == .host ? "총괄로 시작 (마이크 허용)" : "입장 (마이크 허용)"))
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -158,26 +174,104 @@ struct JoinView: View {
             .padding(20)
         }
         .onAppear {
-            if let room = UserDefaults.standard.string(forKey: "pendingRoom"), !room.isEmpty {
-                roomId = room.uppercased()
-                UserDefaults.standard.removeObject(forKey: "pendingRoom")
+            applyPendingInvite()
+            if screen == .host, !didAutoHost, controller.pendingInviteSecret == nil {
+                didAutoHost = true
+                Task {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    if screen == .host, !controller.joining, !controller.joined {
+                        await submit()
+                    }
+                }
             }
         }
         .onOpenURL { url in
-            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
-               let room = comps.queryItems?.first(where: { $0.name == "room" })?.value {
-                roomId = room.uppercased()
-                UserDefaults.standard.set(room.uppercased(), forKey: "pendingRoom")
-            }
+            handleOpenURL(url)
+        }
+        .onChange(of: controller.pendingInviteSecret) { _ in
+            applyPendingInvite()
         }
     }
 
     private var canSubmit: Bool {
-        !controller.joining
-            && !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !roomId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if controller.joining { return false }
+        if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        if screen == .host { return true }
+        return inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
             && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
+    }
+
+    private func submit() async {
+        let url = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if screen == .host {
+            await controller.join(
+                JoinFormValues(
+                    serverURL: url,
+                    roomId: "",
+                    nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "총괄" : nickname,
+                    entryMode: .host,
+                    inviteSecret: HostInviteStore.load(),
+                    role: .lead,
+                    channel: .ALL
+                )
+            )
+            return
+        }
+        await controller.join(
+            JoinFormValues(
+                serverURL: url,
+                roomId: "",
+                nickname: nickname,
+                entryMode: .join,
+                inviteSecret: inviteSecret,
+                role: role,
+                channel: channel
+            )
+        )
+    }
+
+    private func applyPendingInvite() {
+        if let secret = controller.pendingInviteSecret, secret.count >= 4 {
+            inviteSecret = secret
+            screen = .join
+            controller.pendingInviteSecret = nil
+        } else if let room = UserDefaults.standard.string(forKey: "pendingRoom"), !room.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "pendingRoom")
+        }
+        if let pending = UserDefaults.standard.string(forKey: "pendingInvite"), pending.count >= 4 {
+            inviteSecret = pending
+            screen = .join
+            UserDefaults.standard.removeObject(forKey: "pendingInvite")
+        }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        let parsed = InviteLink.parse(url.absoluteString)
+        if let signaling = parsed.signalingURL, !signaling.isEmpty {
+            serverURL = signaling
+            Self.persistSignalingURL(signaling)
+        }
+        if let secret = parsed.secret {
+            inviteSecret = secret
+            screen = .join
+            controller.pendingInviteSecret = secret
+            UserDefaults.standard.set(secret, forKey: "pendingInvite")
+        }
+    }
+
+    private func applyScanned(_ raw: String) {
+        let parsed = InviteLink.parse(raw)
+        if let signaling = parsed.signalingURL, !signaling.isEmpty {
+            serverURL = signaling
+        }
+        if let secret = parsed.secret {
+            inviteSecret = secret
+            screen = .join
+            scanNote = "QR에서 초대 비밀번호를 읽었습니다."
+        } else {
+            scanNote = "QR에서 초대 정보를 찾지 못했습니다."
+        }
     }
 
     private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {
@@ -227,8 +321,6 @@ struct JoinView: View {
         )
     }
 
-    /// 우선순위: 사용자가 고급 설정에 저장한 URL → Info.plist 빌드값 → Debug 로컬.
-    /// 소스에 Funnel/LAN IP 하드코딩 금지 (배포 기본값은 Team.xcconfig → Info.plist).
     private static func defaultServerURL() -> String {
         if let saved = UserDefaults.standard.string(forKey: signalingURLDefaultsKey) {
             let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,7 +332,6 @@ struct JoinView: View {
         if let fromPlist = Bundle.main.object(forInfoDictionaryKey: "INTERCOM_SIGNALING_URL") as? String {
             let trimmed = fromPlist.trimmingCharacters(in: .whitespacesAndNewlines)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            // xcconfig에서 https:// 가 // 주석으로 잘리면 "https:" 만 남음 → 무효
             if !trimmed.isEmpty,
                !trimmed.hasPrefix("$("),
                trimmed != "http:",
@@ -265,3 +356,146 @@ struct JoinView: View {
         }
     }
 }
+
+private enum HostOrJoin: String {
+    case host
+    case join
+}
+
+#if targetEnvironment(macCatalyst)
+/// 맥 Catalyst는 VisionKit 스캐너가 없어 카메라 메타데이터로 QR만 읽음.
+private struct QRScannerView: UIViewControllerRepresentable {
+    var onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let vc = CatalystQRScannerController()
+        vc.onCode = onCode
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}
+
+private final class CatalystQRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onCode: ((String) -> Void)?
+    private let session = AVCaptureSession()
+    private var preview: AVCaptureVideoPreviewLayer?
+    private var handled = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            startSession()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] ok in
+                DispatchQueue.main.async {
+                    if ok { self?.startSession() }
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        preview?.frame = view.bounds
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if session.isRunning { session.stopRunning() }
+    }
+
+    private func startSession() {
+        guard session.inputs.isEmpty else { return }
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+        if output.availableMetadataObjectTypes.contains(.qr) {
+            output.metadataObjectTypes = [.qr]
+        }
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        preview = layer
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.startRunning()
+        }
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard !handled else { return }
+        for item in metadataObjects {
+            if let code = item as? AVMetadataMachineReadableCodeObject,
+               code.type == .qr,
+               let raw = code.stringValue, !raw.isEmpty {
+                handled = true
+                onCode?(raw)
+                return
+            }
+        }
+    }
+}
+#else
+private struct QRScannerView: UIViewControllerRepresentable {
+    var onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        if #available(iOS 16.0, *), DataScannerViewController.isSupported {
+            let scanner = DataScannerViewController(
+                recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                qualityLevel: .balanced,
+                recognizesMultipleItems: false,
+                isHighlightingEnabled: true
+            )
+            scanner.delegate = context.coordinator
+            try? scanner.startScanning()
+            return scanner
+        }
+        let fallback = UIViewController()
+        fallback.view.backgroundColor = .black
+        return fallback
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCode: onCode)
+    }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let onCode: (String) -> Void
+        init(onCode: @escaping (String) -> Void) {
+            self.onCode = onCode
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            if case .barcode(let barcode) = item, let raw = barcode.payloadStringValue {
+                onCode(raw)
+            }
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            for item in addedItems {
+                if case .barcode(let barcode) = item, let raw = barcode.payloadStringValue {
+                    onCode(raw)
+                    return
+                }
+            }
+        }
+    }
+}
+#endif

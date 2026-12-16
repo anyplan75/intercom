@@ -45,8 +45,16 @@ struct RoomView: View {
                 .environmentObject(controller)
         }
         .sheet(isPresented: $showQR) {
-            if let roomId = controller.room?.roomId {
-                QRInviteSheet(roomId: roomId)
+            QRInviteSheet(
+                inviteSecret: controller.inviteSecret,
+                signalingURL: UserDefaults.standard.string(forKey: "intercom.signalingURL")
+                    ?? (Bundle.main.object(forInfoDictionaryKey: "INTERCOM_SIGNALING_URL") as? String)
+                    ?? ""
+            )
+        }
+        .onAppear {
+            if controller.isHostSession, !controller.inviteSecret.isEmpty {
+                showQR = true
             }
         }
         .sheet(isPresented: $showTally) {
@@ -65,7 +73,7 @@ struct RoomView: View {
                 Text("\(controller.selfPeer?.nickname ?? "") · \(controller.selfPeer?.role.label ?? "")")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text("ROOM \(controller.room?.roomId ?? "")")
+                Text(controller.isHostSession ? "총괄 세션" : "연결됨")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
             }

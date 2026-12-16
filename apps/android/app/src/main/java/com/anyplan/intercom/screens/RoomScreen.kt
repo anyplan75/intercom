@@ -25,12 +25,16 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -38,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
+import com.anyplan.intercom.BuildConfig
+import com.anyplan.intercom.InviteLink
 import com.anyplan.intercom.model.IntercomRole
 import com.anyplan.intercom.model.TallyState
 import com.anyplan.intercom.session.IntercomController
@@ -79,9 +85,17 @@ fun RoomScreen(controller: IntercomController) {
     var showMore by remember { mutableStateOf(false) }
     var showStageMonitor by remember { mutableStateOf(false) }
 
+    val inviteSecret by controller.inviteSecret.collectAsState()
+    val isHostSession by controller.isHostSession.collectAsState()
+
+    LaunchedEffect(isHostSession, inviteSecret) {
+        if (isHostSession && inviteSecret.isNotBlank()) showQr = true
+    }
+
     val me = self
     val state = room
     if (me == null || state == null) return
+
 
     val bg = when (me.tally) {
         TallyState.PREVIEW -> InkPreview.copy(alpha = 0.08f)
@@ -107,7 +121,7 @@ fun RoomScreen(controller: IntercomController) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("${me.nickname} · ${me.role.label}", color = InkText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-                Text("ROOM ${state.roomId}", color = InkMuted, fontSize = 11.sp)
+                Text(if (isHostSession) "총괄 세션" else "연결됨", color = InkMuted, fontSize = 11.sp)
             }
             ConnectionBadgeChip(overallBadge)
             Spacer(modifier = Modifier.width(6.dp))
@@ -310,6 +324,11 @@ fun RoomScreen(controller: IntercomController) {
     }
 
     if (showQr) {
+        val context = LocalContext.current
+        val signaling = BuildConfig.SIGNALING_URL.trim().trimEnd('/').ifBlank {
+            if (BuildConfig.DEBUG) "http://127.0.0.1:3100" else ""
+        }
+        val url = InviteLink.shareUrl(signaling, inviteSecret)
         AlertDialog(
             onDismissRequest = { showQr = false },
             confirmButton = { SecondaryTextButton("닫기") { showQr = false } },
@@ -317,9 +336,28 @@ fun RoomScreen(controller: IntercomController) {
             containerColor = InkPanel,
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val url = "intercom://join?room=${state.roomId}"
+                    Text(
+                        "스캔하면 바로 입장 준비가 됩니다. QR을 못 쓰면 비밀번호만 알려 주세요.",
+                        color = InkMuted,
+                        fontSize = 13.sp
+                    )
+                    if (inviteSecret.isNotBlank()) {
+                        Text(inviteSecret, color = InkText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
                     QrImage(url, modifier = Modifier.height(220.dp).fillMaxWidth())
-                    Text(url, color = InkMuted, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SecondaryTextButton("문자로 보내기") {
+                        val body = "스마트인터컴 입장 링크\n$url"
+                        val sms = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
+                            putExtra("sms_body", body)
+                        }
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, body)
+                        }
+                        runCatching { context.startActivity(sms) }
+                            .onFailure { context.startActivity(Intent.createChooser(share, "문자로 보내기")) }
+                    }
                 }
             }
         )
@@ -399,7 +437,7 @@ private fun StageMonitorDialog(
         confirmButton = {
             Button(onClick = onClose) { Text("모니터 종료") }
         },
-        title = { Text("Stage Monitor · ROOM $roomId") },
+        title = { Text("Stage Monitor") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (latestText.isBlank()) {
