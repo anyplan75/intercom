@@ -16,7 +16,6 @@ export function StageMonitor({
   interimCaption,
   interimRole,
   playing,
-  roomId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,7 +23,7 @@ export function StageMonitor({
   interimCaption: string;
   interimRole: IntercomRole;
   playing: VoiceClipPlayingBroadcast | null;
-  roomId: string;
+  roomId?: string;
 }) {
   if (!open) return null;
 
@@ -45,7 +44,7 @@ export function StageMonitor({
       <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-white/50">Stage Monitor</p>
-          <p className="text-sm text-white/70">Room {roomId}</p>
+          <p className="text-sm text-white/70">스테이지 모니터</p>
         </div>
         <button
           type="button"

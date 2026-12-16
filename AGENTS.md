@@ -20,7 +20,7 @@ npm run typecheck
 npm run build
 ```
 
-확인: `GET /health`, `POST /api/rooms/:roomId/host`(초대자), `POST .../join-token`(입장자), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
+확인: `GET /health`, `POST /api/host`(호스트·총괄), `POST /api/join-token`(비밀번호 입장), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
 - iOS: `cd apps/ios && xcodegen generate && open Intercom.xcodeproj` (상세 `apps/ios/README.md`)
 - Android: JDK17 + `ANDROID_HOME` 설정 후 `cd apps/android && ./gradlew :app:assembleDebug` (상세 `apps/android/README.md`)
 - TURN(선택): `.env`에 `TURN_*` 채운 뒤 `bash scripts/turn-up.sh` (`docker compose --profile turn`)
@@ -29,7 +29,7 @@ npm run build
 
 - **내부 LAN**: 같은 Wi-Fi면 시그널링 자동 감지, 음성은 STUN/host로 대개 충분.
 - **외부**: Funnel(HTTPS 시그널링) + coturn TURN(3478 음성 중계).
-- **주소 비노출**: UI 기본은 방 번호+초대 비번만. Funnel/LAN URL은 빌드 env·고급 설정만.
+- **주소 비노출**: UI에 방 번호·Funnel/LAN URL을 넣지 않음. 호스트는 앱을 켜면 총괄로 시작. 참가자는 초대 비밀번호·QR·문자 링크. Funnel은 빌드 기본값만.
 
 ## 꼭 지킬 것
 
@@ -46,7 +46,7 @@ npm run build
 
 1. **클라이언트**에는 UI·입력·로컬 하드웨어(WebRTC/마이크 등)만. 핵심 알고리즘·프리셋·비즈 로직·API 키는 **서버 API**.
 2. 오프라인은 **최소 폴백**만 로컬. 상용구·기능 플래그는 `/api/presets/*`·`/api/features` + TTL 캐시.
-3. 입장·ICE는 **join-token** 필수. 초대자가 `POST /host`로 **방별 초대 비밀번호**를 정하고, 입장자는 그 비번으로 티켓. 자막 로그는 관리자·구매자만.
+3. 입장·ICE는 **join-token** 필수. 호스트는 `POST /api/host`로 세션을 열고(총괄), 서버가 초대 비밀번호를 만듦. 참가자는 그 비번으로 `POST /api/join-token`. 자막 로그는 관리자·구매자만.
 4. 배포 빌드: 웹 소스맵 OFF·removeConsole, Android R8 minify/shrink, iOS `print`는 `#if DEBUG`, Docker `.map` 미배포.
 5. peerId는 Keychain / EncryptedSharedPreferences(웹은 난독 래핑). CORS 상용 화이트리스트(`CORS_ORIGIN`).
 6. LICENSE(Proprietary)·NOTICE(서드파티)·주요 소스 저작권 헤더 유지.

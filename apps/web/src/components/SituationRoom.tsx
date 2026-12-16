@@ -25,7 +25,6 @@ export function SituationRoom({
   interimRole,
   interimBranch,
   playing,
-  roomId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,7 +33,7 @@ export function SituationRoom({
   interimRole: IntercomRole;
   interimBranch?: string;
   playing: VoiceClipPlayingBroadcast | null;
-  roomId: string;
+  roomId?: string;
 }) {
   const [roleFilter, setRoleFilter] = useState<IntercomRole | "all">("all");
   const [branchFilter, setBranchFilter] = useState<BranchFilter>("all");
@@ -86,7 +85,7 @@ export function SituationRoom({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div>
           <p className="text-xs uppercase tracking-[0.25em] text-violet-300/80">상황실 · Situation</p>
-          <p className="text-sm text-white/70">Room {roomId} · 전 가지 자막 미러</p>
+          <p className="text-sm text-white/70">전 가지 자막 미러</p>
         </div>
         <button
           type="button"

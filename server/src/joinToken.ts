@@ -6,6 +6,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "./config";
 import { mintOpsLink, verifyOpsLink } from "./opsLinks";
 import {
+  allocateRoomId,
+  findRoomIdByInviteSecret,
+  generateInviteSecret,
   hostSetOrVerifyInvite,
   roomInviteExists,
   verifyGlobalInviteFallback,
@@ -113,15 +116,19 @@ export function tryHostRoom(
   roomId: string,
   body: HostRoomBody,
 ):
-  | { ok: true; token: string; exp: number; created: boolean }
+  | { ok: true; token: string; exp: number; created: boolean; roomId: string }
   | { ok: false; status: number; code: string; message: string } {
   const rid = roomId.trim().toUpperCase();
   if (!rid || rid.length > 32) {
     return { ok: false, status: 400, code: "bad_room", message: "방 번호가 올바르지 않습니다" };
   }
   if (config.joinAuthMode === "open") {
+    const secret = (body.inviteSecret || "").trim();
+    if (secret.length >= 4) {
+      hostSetOrVerifyInvite(rid, secret);
+    }
     const minted = mintJoinToken(rid, "host");
-    return { ok: true, ...minted, created: false };
+    return { ok: true, ...minted, created: false, roomId: rid };
   }
   const result = hostSetOrVerifyInvite(rid, body.inviteSecret || "");
   if (!result.ok) {
@@ -129,7 +136,101 @@ export function tryHostRoom(
     return { ok: false, status, code: result.code, message: result.message };
   }
   const minted = mintJoinToken(rid, "host");
-  return { ok: true, ...minted, created: result.created };
+  return { ok: true, ...minted, created: result.created, roomId: rid };
+}
+
+/**
+ * 호스트(앱을 바로 켠 총괄): 방 번호 없이 세션을 염.
+ * - 저장된 초대 비밀번호가 아직 유효하면 그 방으로 재입장
+ * - 아니면 내부 방 번호와 초대 비밀번호를 새로 만듦
+ */
+export function tryHostSession(body: HostRoomBody):
+  | {
+      ok: true;
+      token: string;
+      exp: number;
+      created: boolean;
+      roomId: string;
+      inviteSecret: string;
+    }
+  | { ok: false; status: number; code: string; message: string } {
+  const resume = (body.inviteSecret || "").trim();
+  if (resume.length >= 4) {
+    const existing = findRoomIdByInviteSecret(resume);
+    if (existing) {
+      const hosted = tryHostRoom(existing, { inviteSecret: resume });
+      if (!hosted.ok) return hosted;
+      return {
+        ok: true,
+        token: hosted.token,
+        exp: hosted.exp,
+        created: false,
+        roomId: existing,
+        inviteSecret: resume,
+      };
+    }
+  }
+
+  const roomId = allocateRoomId();
+  const inviteSecret =
+    resume.length >= 4 && resume.length <= 128 ? resume : generateInviteSecret();
+  if (findRoomIdByInviteSecret(inviteSecret)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "invite_taken",
+      message: "이 초대 비밀번호는 다른 방에서 쓰고 있습니다. 잠시 후 다시 시작하세요",
+    };
+  }
+  const hosted = tryHostRoom(roomId, { inviteSecret });
+  if (!hosted.ok) return hosted;
+  return {
+    ok: true,
+    token: hosted.token,
+    exp: hosted.exp,
+    created: hosted.created,
+    roomId,
+    inviteSecret,
+  };
+}
+
+/**
+ * 입장자: 방 번호 없이 초대 비밀번호만으로 티켓.
+ */
+export function tryMintJoinTokenBySecret(
+  body: MintJoinTokenBody,
+):
+  | { ok: true; token: string; exp: number; roomId: string }
+  | { ok: false; status: number; code: string; message: string } {
+  const invite = (body.inviteSecret || "").trim();
+  if (invite.length < 4) {
+    return {
+      ok: false,
+      status: 400,
+      code: "bad_invite_secret",
+      message: "초대 비밀번호는 4자 이상이어야 합니다",
+    };
+  }
+  const roomId = findRoomIdByInviteSecret(invite);
+  if (!roomId) {
+    if (verifyGlobalInviteFallback(invite)) {
+      return {
+        ok: false,
+        status: 400,
+        code: "need_room",
+        message: "개발용 전역 비밀번호는 방 번호가 필요합니다",
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      code: "bad_invite",
+      message: "초대 비밀번호가 올바르지 않거나 아직 열린 방이 없습니다",
+    };
+  }
+  const minted = tryMintJoinToken(roomId, { inviteSecret: invite });
+  if (!minted.ok) return minted;
+  return { ok: true, token: minted.token, exp: minted.exp, roomId };
 }
 
 /**
@@ -295,4 +396,41 @@ export function tryIssueOpsLink(
 
   const minted = mintOpsLink(rid);
   return { ok: true, ...minted };
+}
+
+/** 방 번호 없이 초대 비밀번호로 상황실 링크 발급 */
+export function tryIssueOpsLinkBySecret(
+  body: IssueOpsLinkBody,
+  adminHeader?: string | null,
+):
+  | { ok: true; opsToken: string; exp: number; query: string }
+  | { ok: false; status: number; code: string; message: string } {
+  const invite = (body.inviteSecret || "").trim();
+  const headerOk = Boolean(adminHeader && adminHeader.trim());
+  if (!invite && !headerOk && !(body.adminToken || "").trim()) {
+    return {
+      ok: false,
+      status: 401,
+      code: "ops_link_forbidden",
+      message: "상황실 링크는 관리자 또는 초대 비밀번호로만 발급할 수 있습니다",
+    };
+  }
+  if (invite) {
+    const roomId = findRoomIdByInviteSecret(invite);
+    if (!roomId) {
+      return {
+        ok: false,
+        status: 401,
+        code: "bad_invite",
+        message: "초대 비밀번호가 올바르지 않거나 아직 열린 방이 없습니다",
+      };
+    }
+    return tryIssueOpsLink(roomId, body, adminHeader);
+  }
+  return {
+    ok: false,
+    status: 400,
+    code: "need_room",
+    message: "관리자 발급은 방 번호가 있는 기존 경로를 쓰세요",
+  };
 }

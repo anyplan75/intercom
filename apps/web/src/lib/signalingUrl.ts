@@ -62,9 +62,19 @@ export function joinTokenUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/join-token`;
 }
 
+/** 입장자: 방 번호 없이 초대 비밀번호만 */
+export function joinTokenBySecretUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/join-token`;
+}
+
 /** 초대자: 방 초대 비밀번호 설정 + 티켓 */
 export function hostRoomUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/host`;
+}
+
+/** 호스트: 방 번호 없이 세션 시작 */
+export function hostSessionUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/host`;
 }
 
 export function inviteStatusUrl(serverUrl: string, roomId: string): string {
@@ -74,6 +84,11 @@ export function inviteStatusUrl(serverUrl: string, roomId: string): string {
 /** 상황실 링크 발급 (관리자·초대 비밀번호) */
 export function opsLinkUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/ops-link`;
+}
+
+/** 상황실 링크 — 방 번호 없이 초대 비밀번호 */
+export function opsLinkBySecretUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/ops-link`;
 }
 
 export function presetsMacrosUrl(serverUrl: string, role: string): string {

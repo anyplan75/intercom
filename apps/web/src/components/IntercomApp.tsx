@@ -10,6 +10,10 @@ export function IntercomApp() {
   const search = useSearchParams();
   const initialRoom = useMemo(() => (search.get("room") || "").trim().toUpperCase(), [search]);
   const initialOpsToken = useMemo(() => (search.get("ops") || "").trim(), [search]);
+  const initialInviteSecret = useMemo(
+    () => (search.get("k") || search.get("invite") || "").trim(),
+    [search],
+  );
   const session = useIntercomSession();
 
   if (!session.joined) {
@@ -17,6 +21,7 @@ export function IntercomApp() {
       <JoinForm
         initialRoom={initialRoom}
         initialOpsToken={initialOpsToken || undefined}
+        initialInviteSecret={initialInviteSecret || undefined}
         joining={session.joining}
         error={session.error}
         onJoin={(values) => {

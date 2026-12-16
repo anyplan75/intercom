@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct ParticipantSheet: View {
     @EnvironmentObject private var controller: IntercomController
@@ -170,20 +173,28 @@ struct TallySheet: View {
 }
 
 struct QRInviteSheet: View {
-    let roomId: String
+    let inviteSecret: String
+    let signalingURL: String
     @Environment(\.dismiss) private var dismiss
+    @State private var shareItems: [Any] = []
+    @State private var showShare = false
 
     private var inviteURL: String {
-        // 웹 클라이언트와 같은 ?room= 규약. 현장에서는 웹 URL을 붙이거나 커스텀 스킴 사용.
-        "intercom://join?room=\(roomId)"
+        InviteLink.shareURL(signalingURL: signalingURL, inviteSecret: inviteSecret)
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Text("스캔하면 방 번호가 자동 입력됩니다.")
+                Text("스캔하면 바로 입장 준비가 됩니다. QR을 못 쓰면 비밀번호만 알려 주세요.")
                     .font(.subheadline)
                     .foregroundStyle(IntercomTheme.muted)
+                    .multilineTextAlignment(.center)
+                if !inviteSecret.isEmpty {
+                    Text(inviteSecret)
+                        .font(.title.monospaced())
+                        .foregroundStyle(IntercomTheme.text)
+                }
                 if let image = QRCodeImage.make(from: inviteURL) {
                     Image(uiImage: image)
                         .interpolation(.none)
@@ -194,12 +205,13 @@ struct QRInviteSheet: View {
                         .background(Color.white)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
-                Text(inviteURL)
-                    .font(.caption)
-                    .foregroundStyle(IntercomTheme.muted)
-                    .textSelection(.enabled)
-                Button("링크 복사") {
-                    UIPasteboard.general.string = inviteURL
+                Button("문자로 보내기") {
+                    shareItems = ["스마트인터컴 입장 링크\n\(inviteURL)"]
+                    showShare = true
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Button("비밀번호 복사") {
+                    UIPasteboard.general.string = inviteSecret
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 Spacer()
@@ -213,7 +225,18 @@ struct QRInviteSheet: View {
                     Button("닫기") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showShare) {
+                ActivityShareView(items: shareItems)
+            }
         }
         .preferredColorScheme(.dark)
     }
+}
+
+private struct ActivityShareView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

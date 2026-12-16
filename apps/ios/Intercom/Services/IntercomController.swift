@@ -23,6 +23,10 @@ final class IntercomController: ObservableObject {
     @Published var remoteMuted: [String: Bool] = [:]
     @Published var callFlashPeerId: String?
     @Published var textCaptionDraft: String = ""
+    /// QR·문자용 초대 비밀번호 (UI에 서버 주소는 안 넣음)
+    @Published var inviteSecret: String = ""
+    @Published var isHostSession = false
+    @Published var pendingInviteSecret: String?
 
     let audio = AudioSessionManager.shared
     let webrtc = WebRTCManager()
@@ -172,13 +176,23 @@ final class IntercomController: ObservableObject {
             try audio.configureForIntercom()
             await speech.requestAuthorization()
 
-            let roomId = values.roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            let token = try await mintJoinToken(
+            let minted = try await mintJoinToken(
                 serverURL: values.serverURL,
-                roomId: roomId,
+                roomId: values.roomId,
                 inviteSecret: values.inviteSecret,
                 entryMode: values.entryMode
             )
+            let roomId = minted.roomId
+            var stored = values
+            stored.roomId = roomId
+            stored.inviteSecret = minted.inviteSecret
+            joinValues = stored
+            inviteSecret = minted.inviteSecret
+            isHostSession = values.entryMode == .host
+            if values.entryMode == .host {
+                HostInviteStore.save(minted.inviteSecret)
+            }
+            let token = minted.token
             joinToken = token
             let ice = try await fetchIceConfig(
                 serverURL: values.serverURL,
@@ -219,6 +233,8 @@ final class IntercomController: ObservableObject {
         webrtc.tearDown()
         audio.tearDown()
         joined = false
+        isHostSession = false
+        inviteSecret = ""
         selfPeer = nil
         room = nil
         captions = []
@@ -386,13 +402,18 @@ final class IntercomController: ObservableObject {
     private func rejoinAfterReconnect() async {
         guard let values = joinValues else { return }
         do {
-            let roomId = values.roomId.uppercased()
-            let token = try await mintJoinToken(
+            let minted = try await mintJoinToken(
                 serverURL: values.serverURL,
-                roomId: roomId,
+                roomId: values.roomId,
                 inviteSecret: values.inviteSecret,
                 entryMode: values.entryMode
             )
+            let roomId = minted.roomId
+            var stored = values
+            stored.roomId = roomId
+            stored.inviteSecret = minted.inviteSecret
+            joinValues = stored
+            let token = minted.token
             joinToken = token
             if !signaling.isConnected {
                 signaling.connect(serverURL: values.serverURL)
@@ -430,21 +451,29 @@ final class IntercomController: ObservableObject {
         roomId: String,
         inviteSecret: String,
         entryMode: EntryMode
-    ) async throws -> String {
+    ) async throws -> MintedJoin {
         let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let path = entryMode == .host ? "host" : "join-token"
-        guard let url = URL(string: "\(base)/api/rooms/\(roomId)/\(path)") else {
+        let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path: String
+        if entryMode == .host {
+            path = "/api/host"
+        } else {
+            guard secret.count >= 4 else {
+                throw SignalingError.message("초대 비밀번호는 4자 이상이어야 합니다")
+            }
+            path = "/api/join-token"
+        }
+        guard let url = URL(string: "\(base)\(path)") else {
             throw SignalingError.message("입장 티켓 URL 오류")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 12
-        let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard secret.count >= 4 else {
-            throw SignalingError.message("초대 비밀번호는 4자 이상이어야 합니다")
+        var body: [String: String] = [:]
+        if !secret.isEmpty {
+            body["inviteSecret"] = secret
         }
-        let body: [String: String] = ["inviteSecret": secret]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -454,7 +483,15 @@ final class IntercomController: ObservableObject {
         guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
             throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
         }
-        return token
+        let resolvedRoom = (decoded.roomId ?? roomId)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        guard !resolvedRoom.isEmpty else {
+            throw SignalingError.message("방을 찾지 못했습니다")
+        }
+        let resolvedSecret = (decoded.inviteSecret ?? secret)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return MintedJoin(token: token, roomId: resolvedRoom, inviteSecret: resolvedSecret)
     }
 
     private func fetchIceConfig(

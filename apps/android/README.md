@@ -19,7 +19,7 @@ cd /Users/anyplan/Dev/intercom/apps/android
 ./gradlew :app:assembleDebug
 ```
 
-입장 화면은 방 번호·초대 비번 중심입니다. 서버 URL은 BuildConfig(`intercom.signaling.url`) 또는 Debug `127.0.0.1:3100`, 수동은 「고급 설정」만.
+호스트는 앱을 켜면 총괄로 시작합니다. 참가자는 초대 비밀번호·QR·문자 링크입니다. 서버 URL은 BuildConfig(`intercom.signaling.url`) 또는 Debug `127.0.0.1:3100`, 수동은 「고급 설정」만.
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
@@ -36,17 +36,18 @@ open -a "Android Studio" /Users/anyplan/Dev/intercom/apps/android
 | `io.getstream:stream-webrtc-android` | WebRTC |
 | `io.socket:socket.io-client` | 시그널링 |
 | `com.google.zxing:core` | QR 생성 |
+| `com.journeyapps:zxing-android-embedded` | QR 스캔 |
 
 ## 권한·서비스
 
-- `RECORD_AUDIO`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `VIBRATE`
+- `RECORD_AUDIO`, `CAMERA`, `BLUETOOTH_CONNECT`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `VIBRATE`
 - `IntercomForegroundService` (microphone FGS)
 - `FLAG_KEEP_SCREEN_ON`
 - `AudioManager.MODE_IN_COMMUNICATION`
 
 ## QR
 
-`intercom://join?room=XXXX` — `MainActivity` deep link가 방 번호를 입장 화면에 채웁니다.
+문자·QR 링크 `/?k=비밀번호` 또는 `intercom://join?k=비밀번호` — `MainActivity`가 비밀번호를 입장 화면에 채웁니다. 주소는 화면에 쓰지 않습니다.
 
 ## 통합 테스트
 

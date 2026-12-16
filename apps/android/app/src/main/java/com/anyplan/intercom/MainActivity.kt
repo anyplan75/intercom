@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        handleJoinIntent(intent?.data?.getQueryParameter("room"))
+        handleJoinIntent(intent?.data)
         requestNeededPermissions()
 
         setContent {
@@ -49,17 +49,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        handleJoinIntent(intent.data?.getQueryParameter("room"))
+        handleJoinIntent(intent.data)
     }
 
-    private fun handleJoinIntent(room: String?) {
+    private fun handleJoinIntent(uri: android.net.Uri?) {
+        if (uri == null) return
+        val secret = uri.getQueryParameter("k") ?: uri.getQueryParameter("invite")
+        if (!secret.isNullOrBlank()) {
+            controller.setPendingInvite(secret)
+        }
+        val room = uri.getQueryParameter("room")
         if (!room.isNullOrBlank()) {
             controller.setPendingRoom(room)
         }
     }
 
     private fun requestNeededPermissions() {
-        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        val needed = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             needed += Manifest.permission.BLUETOOTH_CONNECT
         }

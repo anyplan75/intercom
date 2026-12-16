@@ -27,8 +27,10 @@ Xcode가 프로젝트를 열면 자동으로 해석합니다.
 ## Info.plist 권한
 
 - `NSMicrophoneUsageDescription` — 마이크
+- `NSCameraUsageDescription` — QR 스캔
 - `NSSpeechRecognitionUsageDescription` — 음성 자막
 - `UIBackgroundModes` = `audio` — 백그라운드 오디오
+- 호스트는 앱을 켜면 총괄로 시작. 참가자는 비밀번호·QR·`?k=` 링크. 방 번호는 화면에 없음.
 
 ## 실행 전 준비
 

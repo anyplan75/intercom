@@ -71,6 +71,8 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     cancelVoiceClip,
     playingClipMeta,
     audioRefsBind,
+    inviteSecret,
+    isHostSession,
   } = session;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -85,6 +87,10 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
   useEffect(() => {
     if (isOps) setSituationOpen(true);
   }, [isOps]);
+
+  useEffect(() => {
+    if (isHostSession && inviteSecret) setQrOpen(true);
+  }, [isHostSession, inviteSecret]);
 
   if (!self || !room) return null;
 
@@ -109,7 +115,9 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
                 : " · 자막만"
               : ""}
           </p>
-          <p className="text-[11px] text-ink-muted">Room {room.roomId}</p>
+          <p className="text-[11px] text-ink-muted">
+            {isHostSession ? "총괄 세션" : "연결됨"}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <ConnectionBadgeView badge={overallBadge} />
@@ -355,7 +363,17 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
         onVoiceAccess={setVoiceAccess}
       />
 
-      <QrInviteModal open={qrOpen} roomId={room.roomId} onClose={() => setQrOpen(false)} />
+      <QrInviteModal
+        open={qrOpen}
+        inviteSecret={inviteSecret}
+        serverUrl={
+          typeof window !== "undefined"
+            ? window.localStorage.getItem("intercom.signalingURL")?.trim() ||
+              window.location.origin
+            : ""
+        }
+        onClose={() => setQrOpen(false)}
+      />
 
       <StageMonitor
         open={monitorOpen && !isOps}

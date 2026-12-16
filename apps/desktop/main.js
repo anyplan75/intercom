@@ -3,7 +3,7 @@
  * 스마트인터컴 데스크톱 — 웹 클라이언트(Electron) 셸.
  * 기본: Funnel(시그널링+웹 같은 출처). --local: 번들 out + 고급설정 시그널링.
  */
-const { app, BrowserWindow, Menu, session, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, session, shell, dialog, ipcMain, clipboard } = require("electron");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
@@ -340,6 +340,21 @@ async function createWindow() {
     mainWindow = null;
   });
 }
+
+ipcMain.handle("intercom-share-invite", async (_event, text) => {
+  const body = String(text || "").trim();
+  if (!body) return false;
+  const encoded = encodeURIComponent(body);
+  const smsUrl =
+    process.platform === "darwin" ? `sms:&body=${encoded}` : `sms:?body=${encoded}`;
+  try {
+    await shell.openExternal(smsUrl);
+    return true;
+  } catch {
+    clipboard.writeText(body);
+    return true;
+  }
+});
 
 app.whenReady().then(createWindow);
 
