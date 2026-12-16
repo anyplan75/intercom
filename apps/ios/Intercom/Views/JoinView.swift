@@ -1,5 +1,9 @@
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import AVFoundation
+#else
 import VisionKit
+#endif
 
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
@@ -358,6 +362,94 @@ private enum HostOrJoin: String {
     case join
 }
 
+#if targetEnvironment(macCatalyst)
+/// 맥 Catalyst는 VisionKit 스캐너가 없어 카메라 메타데이터로 QR만 읽음.
+private struct QRScannerView: UIViewControllerRepresentable {
+    var onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let vc = CatalystQRScannerController()
+        vc.onCode = onCode
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}
+
+private final class CatalystQRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var onCode: ((String) -> Void)?
+    private let session = AVCaptureSession()
+    private var preview: AVCaptureVideoPreviewLayer?
+    private var handled = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            startSession()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] ok in
+                DispatchQueue.main.async {
+                    if ok { self?.startSession() }
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        preview?.frame = view.bounds
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if session.isRunning { session.stopRunning() }
+    }
+
+    private func startSession() {
+        guard session.inputs.isEmpty else { return }
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+        if output.availableMetadataObjectTypes.contains(.qr) {
+            output.metadataObjectTypes = [.qr]
+        }
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        preview = layer
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.session.startRunning()
+        }
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard !handled else { return }
+        for item in metadataObjects {
+            if let code = item as? AVMetadataMachineReadableCodeObject,
+               code.type == .qr,
+               let raw = code.stringValue, !raw.isEmpty {
+                handled = true
+                onCode?(raw)
+                return
+            }
+        }
+    }
+}
+#else
 private struct QRScannerView: UIViewControllerRepresentable {
     var onCode: (String) -> Void
 
@@ -406,3 +498,4 @@ private struct QRScannerView: UIViewControllerRepresentable {
         }
     }
 }
+#endif
