@@ -19,7 +19,7 @@ cd /Users/anyplan/Dev/intercom/apps/android
 ./gradlew :app:assembleDebug
 ```
 
-호스트는 앱을 켜면 총괄로 시작합니다. 참가자는 초대 비밀번호·QR·문자 링크입니다. 서버 URL은 BuildConfig(`intercom.signaling.url`) 또는 Debug `127.0.0.1:3100`, 수동은 「고급 설정」만.
+앱을 다시 켜도 이전 선택을 기억하지 않습니다. 안드로이드 폰은 게스트로만 입장하고, 태블릿만 총괄 또는 게스트를 고릅니다. 게스트는 초대 비밀번호·QR·문자 링크입니다. 서버 URL은 BuildConfig(`intercom.signaling.url`) 또는 Debug `127.0.0.1:3100`, 수동은 「고급 설정」만.
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
