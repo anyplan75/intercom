@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 #if targetEnvironment(macCatalyst)
 import AVFoundation
 #else
@@ -8,18 +11,25 @@ import VisionKit
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
-    @State private var showAdvanced: Bool = Self.defaultServerURL().isEmpty
     @State private var nickname: String = ""
-    @State private var screen: HostOrJoin = .host
+    /// 다시 켜도 이전 선택을 기억하지 않는다. 아이폰은 처음부터 게스트.
+    @State private var screen: HostOrJoin? = Self.canChooseLead ? nil : .join
     @State private var inviteSecret: String = ""
     @State private var role: IntercomRole = .crew
     @State private var channel: ChannelId = .ALL
     @State private var showScanner = false
     @State private var scanNote: String?
-    @State private var didAutoHost = false
-    @FocusState private var signalingURLFocused: Bool
 
     private static let signalingURLDefaultsKey = "intercom.signalingURL"
+
+    /// 패드·맥만 총괄을 고를 수 있다. 아이폰은 항상 게스트.
+    private static var canChooseLead: Bool {
+        #if targetEnvironment(macCatalyst)
+        return true
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+    }
 
     var body: some View {
         ScrollView {
@@ -33,24 +43,31 @@ struct JoinView: View {
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
                     Text(screen == .host
-                         ? "앱을 연 호스트는 총괄로 바로 시작합니다. 참가자는 비밀번호·QR·문자 링크로 들어옵니다."
-                         : "초대 비밀번호만 입력하거나 QR을 찍으면 됩니다. 서버 주소는 자동·빌드 설정을 씁니다.")
+                         ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+                         : screen == .join
+                         ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
+                         : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
 
                 card {
-                    Picker("시작 방식", selection: $screen) {
-                        Text("총괄로 시작").tag(HostOrJoin.host)
-                        Text("비밀번호로 입장").tag(HostOrJoin.join)
+                    if Self.canChooseLead {
+                        HStack(spacing: 8) {
+                            choiceButton("총괄", selected: screen == .host) { screen = .host }
+                            choiceButton("게스트", selected: screen == .join) { screen = .join }
+                        }
+                    } else {
+                        Text("아이폰은 게스트로만 입장합니다.")
+                            .font(.caption)
+                            .foregroundStyle(IntercomTheme.muted)
                     }
-                    .pickerStyle(.segmented)
 
                     if screen == .host {
                         Text("역할: 총괄감독 (공연 트리). 시작하면 참가자용 QR과 문자 링크가 나옵니다.")
                             .font(.caption)
                             .foregroundStyle(IntercomTheme.muted)
-                    } else {
+                    } else if screen == .join {
                         SecureField("초대 비밀번호", text: $inviteSecret)
                             .textFieldStyle(.plain)
                             .padding(12)
@@ -76,7 +93,9 @@ struct JoinView: View {
                         }
                     }
 
-                    field("닉네임", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
+                    if screen != nil {
+                        field("닉네임", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
+                    }
 
                     if screen == .join {
                         HStack(spacing: 12) {
@@ -104,42 +123,8 @@ struct JoinView: View {
                         }
                     }
 
-                    Button {
-                        showAdvanced.toggle()
-                        if showAdvanced {
-                            DispatchQueue.main.async {
-                                signalingURLFocused = true
-                            }
-                        }
-                    } label: {
-                        Text(showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)")
-                            .font(.caption)
-                            .foregroundStyle(IntercomTheme.muted)
-                    }
-                    .buttonStyle(.plain)
-
-                    if showAdvanced {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("시그널링 URL")
-                                .font(.caption)
-                                .foregroundStyle(IntercomTheme.muted)
-                            TextField("https://… (Funnel 또는 LAN)", text: $serverURL)
-                                .textFieldStyle(.roundedBorder)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #if !targetEnvironment(macCatalyst)
-                                .keyboardType(.URL)
-                                #endif
-                                .focused($signalingURLFocused)
-                                .foregroundStyle(IntercomTheme.text)
-                                .onChange(of: serverURL) { newValue in
-                                    Self.persistSignalingURL(newValue)
-                                }
-                        }
-                    }
-
                     if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("서버 주소가 없습니다. 고급 설정에서 URL을 넣거나 빌드에 INTERCOM_SIGNALING_URL을 넣으세요.")
+                        Text("연결 설정이 없습니다. 앱을 다시 설치해 주세요.")
                             .font(.caption2)
                             .foregroundStyle(Color.orange.opacity(0.9))
                     }
@@ -159,7 +144,7 @@ struct JoinView: View {
                     } label: {
                         Text(controller.joining
                              ? (screen == .host ? "총괄 세션 시작 중…" : "입장 중…")
-                             : (screen == .host ? "총괄로 시작 (마이크 허용)" : "입장 (마이크 허용)"))
+                             : (screen == .host ? "총괄로 시작 (마이크 허용)" : screen == .join ? "게스트로 입장 (마이크 허용)" : "총괄 또는 게스트를 고르세요"))
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
@@ -175,14 +160,8 @@ struct JoinView: View {
         }
         .onAppear {
             applyPendingInvite()
-            if screen == .host, !didAutoHost, controller.pendingInviteSecret == nil {
-                didAutoHost = true
-                Task {
-                    try? await Task.sleep(nanoseconds: 700_000_000)
-                    if screen == .host, !controller.joining, !controller.joined {
-                        await submit()
-                    }
-                }
+            if !Self.canChooseLead {
+                screen = .join
             }
         }
         .onOpenURL { url in
@@ -196,7 +175,8 @@ struct JoinView: View {
     private var canSubmit: Bool {
         if controller.joining { return false }
         if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
-        if screen == .host { return true }
+        guard let screen else { return false }
+        if screen == .host { return Self.canChooseLead }
         return inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
             && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -204,7 +184,7 @@ struct JoinView: View {
     private func submit() async {
         let url = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if screen == .host {
+        if screen == .host, Self.canChooseLead {
             await controller.join(
                 JoinFormValues(
                     serverURL: url,
@@ -218,6 +198,7 @@ struct JoinView: View {
             )
             return
         }
+        guard screen == .join else { return }
         await controller.join(
             JoinFormValues(
                 serverURL: url,
@@ -225,7 +206,7 @@ struct JoinView: View {
                 nickname: nickname,
                 entryMode: .join,
                 inviteSecret: inviteSecret,
-                role: role,
+                role: role == .lead ? .crew : role,
                 channel: channel
             )
         )
@@ -272,6 +253,19 @@ struct JoinView: View {
         } else {
             scanNote = "QR에서 초대 정보를 찾지 못했습니다."
         }
+    }
+
+    private func choiceButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(selected ? IntercomTheme.accent : IntercomTheme.bg)
+                .foregroundStyle(selected ? Color.white : IntercomTheme.text)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
     }
 
     private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {

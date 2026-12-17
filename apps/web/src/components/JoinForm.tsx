@@ -2,7 +2,7 @@
 
 /**
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
- * 입장 UI — 호스트는 총괄로 바로 시작. 참가자는 비밀번호·QR·문자 링크.
+ * 입장 UI — 패드·맥·윈도우는 다시 열 때마다 총괄 또는 게스트를 고른다. 폰은 게스트만. 게스트는 비밀번호·QR·문자 링크.
  * 상황실은 ?ops= 관리자 발급 링크만. 방 번호는 화면에 쓰지 않음.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -46,15 +46,12 @@ export function JoinForm({
     }
     return defaultSignalingUrl();
   });
-  const [showAdvanced, setShowAdvanced] = useState(
-    () => !(typeof window !== "undefined"
-      ? (window.localStorage.getItem("intercom.signalingURL")?.trim() || defaultSignalingUrl())
-      : defaultSignalingUrl()).trim(),
-  );
   const [nickname, setNickname] = useState("");
-  const [screen, setScreen] = useState<"host" | "join">(
-    opsMode || inviteFromLink ? "join" : "host",
+  const [screen, setScreen] = useState<"host" | "join" | null>(
+    opsMode || inviteFromLink ? "join" : null,
   );
+  const [canChooseLead, setCanChooseLead] = useState(false);
+  const [deviceReady, setDeviceReady] = useState(false);
   const [inviteSecret, setInviteSecret] = useState(initialInviteSecret?.trim() || "");
   const [roleOptionId, setRoleOptionId] = useState("crew");
   const [parentPeerId, setParentPeerId] = useState("");
@@ -63,7 +60,6 @@ export function JoinForm({
   const [opsLinkNote, setOpsLinkNote] = useState<string | null>(null);
   const [opsLinkBusy, setOpsLinkBusy] = useState(false);
   const [scanNote, setScanNote] = useState<string | null>(null);
-  const autoHostTried = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [scanning, setScanning] = useState(false);
 
@@ -129,14 +125,16 @@ export function JoinForm({
   };
 
   useEffect(() => {
-    if (opsMode || inviteFromLink || screen !== "host") return;
-    const desktop = typeof window !== "undefined" && window.intercomDesktop?.isDesktop;
-    if (!desktop || autoHostTried.current || joining) return;
-    autoHostTried.current = true;
-    startHost();
-    // 데스크톱 앱을 바로 켜면 호스트(총괄) 세션 시작
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opsMode, inviteFromLink, screen, joining, serverUrl]);
+    if (typeof window === "undefined") return;
+    const ua = window.navigator.userAgent;
+    const phone = /iPhone|iPod/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua));
+    const desktopApp = Boolean(window.intercomDesktop?.isDesktop);
+    const allowLead = desktopApp || !phone;
+    setCanChooseLead(allowLead);
+    setDeviceReady(true);
+    if (!allowLead && !opsMode) setScreen("join");
+    // 다시 열 때마다 선택을 기억하지 않는다. 자동으로 총괄 시작하지 않는다.
+  }, [opsMode]);
 
   const needsParent =
     screen === "join" &&
@@ -210,6 +208,7 @@ export function JoinForm({
     const parsed = parseInvitePayload(raw);
     if (parsed.signalingUrl) {
       setServerUrl(parsed.signalingUrl);
+      window.localStorage.setItem("intercom.signalingURL", parsed.signalingUrl);
     }
     if (parsed.inviteSecret) {
       setInviteSecret(parsed.inviteSecret);
@@ -284,15 +283,17 @@ export function JoinForm({
           {opsMode
             ? "상황실 링크로 입장합니다. 닉네임만 입력하면 됩니다."
             : screen === "host"
-              ? "앱을 연 호스트는 총괄로 바로 시작합니다. 참가자는 비밀번호·QR·문자 링크로 들어옵니다."
-              : "초대 비밀번호만 입력하거나 QR을 찍으면 됩니다. 서버 주소는 자동으로 맞춥니다."}
+              ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+              : screen === "join"
+                ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
+                : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."}
         </p>
         {featuresNote ? (
           <p className="mt-2 text-xs text-ink-muted">{featuresNote}</p>
         ) : null}
         {!serverUrl.trim() ? (
           <p className="mt-2 text-xs text-amber-200/90">
-            서버 주소를 아직 모릅니다. 아래 「고급 설정」에서 시그널링 URL을 넣으세요.
+            연결 설정이 없습니다. 페이지를 다시 열어 주세요.
           </p>
         ) : null}
       </div>
@@ -315,9 +316,10 @@ export function JoinForm({
             return;
           }
           if (screen === "host") {
-            startHost();
+            if (canChooseLead) startHost();
             return;
           }
+          if (screen !== "join") return;
           if (!canSubmitJoin) return;
           onJoin({
             serverUrl: serverUrl.trim().replace(/\/$/, ""),
@@ -332,7 +334,7 @@ export function JoinForm({
           });
         }}
       >
-        {!opsMode ? (
+        {!opsMode && deviceReady && canChooseLead ? (
           <fieldset className="space-y-2">
             <legend className="text-xs text-ink-muted">시작 방식</legend>
             <div className="flex gap-2">
@@ -345,7 +347,7 @@ export function JoinForm({
                 }`}
                 onClick={() => setScreen("host")}
               >
-                총괄로 시작
+                총괄
               </button>
               <button
                 type="button"
@@ -356,10 +358,14 @@ export function JoinForm({
                 }`}
                 onClick={() => setScreen("join")}
               >
-                비밀번호로 입장
+                게스트
               </button>
             </div>
           </fieldset>
+        ) : !opsMode && deviceReady ? (
+          <p className="text-xs text-ink-muted">폰은 게스트로만 입장합니다.</p>
+        ) : !opsMode ? (
+          <p className="text-xs text-ink-muted">기기를 확인하는 중…</p>
         ) : (
           <p className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-100">
             역할: {ROLE_LABELS.ops} (관리자 링크)
@@ -474,41 +480,6 @@ export function JoinForm({
           </div>
         ) : null}
 
-        <div className="border-t border-ink-line pt-3">
-          <button
-            type="button"
-            className="text-xs text-ink-muted underline-offset-2 hover:text-ink-text hover:underline"
-            onClick={() => setShowAdvanced((v) => !v)}
-          >
-            {showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)"}
-          </button>
-          {showAdvanced ? (
-            <label className="mt-3 block space-y-1.5">
-              <span className="text-xs text-ink-muted">
-                시그널링 URL (보통 비움 · 빌드 env·자동 감지 사용)
-              </span>
-              <input
-                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-                value={serverUrl}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setServerUrl(next);
-                  const trimmed = next.trim().replace(/\/$/, "");
-                  if (trimmed) {
-                    window.localStorage.setItem("intercom.signalingURL", trimmed);
-                  } else {
-                    window.localStorage.removeItem("intercom.signalingURL");
-                  }
-                }}
-                placeholder="https://… (Funnel 또는 LAN)"
-                autoComplete="url"
-                inputMode="url"
-                spellCheck={false}
-              />
-            </label>
-          ) : null}
-        </div>
-
         {error ? (
           <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
             {error}
@@ -520,6 +491,7 @@ export function JoinForm({
           disabled={
             joining ||
             !serverUrl.trim() ||
+            screen == null ||
             (screen === "join" && !canSubmitJoin) ||
             (opsMode && !canSubmitJoin)
           }
@@ -535,7 +507,9 @@ export function JoinForm({
               ? "상황실 입장"
               : screen === "host"
                 ? "총괄로 시작"
-                : "입장"}
+                : screen === "join"
+                  ? "게스트로 입장"
+                  : "총괄 또는 게스트를 고르세요"}
         </button>
       </form>
     </div>

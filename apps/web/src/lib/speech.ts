@@ -27,6 +27,7 @@ export function createSpeechRecognizer(handlers: SpeechHandlers): {
   rec.maxAlternatives = 1;
 
   let intentionalStop = false;
+  let lastInterim = "";
 
   rec.onresult = (event: SpeechRecognitionEvent) => {
     let interim = "";
@@ -38,8 +39,14 @@ export function createSpeechRecognizer(handlers: SpeechHandlers): {
       if (result.isFinal) finalText += piece;
       else interim += piece;
     }
-    if (interim) handlers.onInterim(interim.trim());
-    if (finalText) handlers.onFinal(finalText.trim());
+    if (interim) {
+      lastInterim = interim.trim();
+      handlers.onInterim(lastInterim);
+    }
+    if (finalText) {
+      lastInterim = "";
+      handlers.onFinal(finalText.trim());
+    }
   };
 
   rec.onerror = (event: SpeechRecognitionErrorEvent) => {
@@ -68,10 +75,16 @@ export function createSpeechRecognizer(handlers: SpeechHandlers): {
     },
     stop: () => {
       intentionalStop = true;
+      const leftover = lastInterim;
       try {
         rec.stop();
       } catch {
         /* ignore */
+      }
+      // 맥·일부 브라우저는 stop 직후 final이 안 오고 중간 결과만 남는 경우가 있음
+      if (leftover) {
+        lastInterim = "";
+        handlers.onFinal(leftover);
       }
     },
   };
