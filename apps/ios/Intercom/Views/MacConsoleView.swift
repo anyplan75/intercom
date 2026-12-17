@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 #endif
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// 맥 Catalyst 전용 3단 관제 콘솔. iPhone RoomView·세션 로직은 그대로 둔다.
 struct MacConsoleView: View {
@@ -16,6 +17,10 @@ struct MacConsoleView: View {
     @State private var autoScroll = true
     @State private var showMore = false
     @State private var macros: [String] = []
+    @State private var macroColors: [String: String] = [:]
+    @State private var editingMacros = false
+    @State private var coloringMacro: String?
+    @State private var draggingMacro: String?
     @State private var showQR = false
     @State private var showStageMonitor = false
     @State private var showParticipants = false
@@ -76,6 +81,20 @@ struct MacConsoleView: View {
         }
         .onChange(of: controller.selfPeer?.channel) { _ in
             reloadMacros()
+        }
+        .confirmationDialog("상용구 색", isPresented: Binding(
+            get: { coloringMacro != nil },
+            set: { if !$0 { coloringMacro = nil } }
+        ), titleVisibility: .visible) {
+            ForEach(MacroPaint.choices, id: \.id) { choice in
+                Button(choice.label) {
+                    if let item = coloringMacro {
+                        setMacroColor(item, choice.id)
+                    }
+                    coloringMacro = nil
+                }
+            }
+            Button("취소", role: .cancel) { coloringMacro = nil }
         }
         .onChange(of: controller.captions.count) { _ in
             rememberCaptionChannels()
@@ -576,14 +595,37 @@ struct MacConsoleView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .buttonStyle(.plain)
 
-            Text(macroTitle)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(IntercomTheme.muted)
-            ForEach(macros, id: \.self) { item in
-                quick(item)
+            HStack {
+                Text(macroTitle)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(IntercomTheme.muted)
+                Spacer()
+                Button(editingMacros ? "편집 끝" : "편집") { editingMacros.toggle() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
             }
-
-            Spacer()
+            if editingMacros {
+                Text("끌어서 순서, 눌러서 색")
+                    .font(.caption2)
+                    .foregroundStyle(IntercomTheme.muted)
+            }
+            GeometryReader { geo in
+                let columns = macros.count <= 3 ? 1 : 2
+                let rows = max(1, Int(ceil(Double(max(macros.count, 1)) / Double(columns))))
+                let gap: CGFloat = 8
+                let height = max(44, (geo.size.height - CGFloat(rows - 1) * gap) / CGFloat(rows))
+                ScrollView {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns),
+                        spacing: gap
+                    ) {
+                        ForEach(macros, id: \.self) { item in
+                            macMacroButton(item, height: min(height, 96))
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
             deviceFooter
         }
         .padding(10)
@@ -621,21 +663,54 @@ struct MacConsoleView: View {
     }
 
     private func reloadMacros() {
-        macros = Self.macros(for: controller.selfPeer?.channel ?? .ALL)
+        let channel = controller.selfPeer?.channel ?? .ALL
+        macros = MacroLayoutStore.load(channel: channel)
+        macroColors = MacroLayoutStore.loadColors(channel: channel)
     }
 
-    private static func macros(for channel: ChannelId) -> [String] {
-        switch channel {
-        case .ALL:
-            return ["대기", "고", "홀드", "컷", "전체 주목"]
-        case .VIDEO:
-            return ["카메라 준비", "풀샷", "클로즈업", "줌인/아웃", "녹화 시작", "컷"]
-        case .AUDIO:
-            return ["마이크 온", "뮤트", "BGM 큐", "볼륨 업", "볼륨 다운", "하울링 주의"]
-        case .LIGHT:
-            return ["암전 대기", "암전", "핀 조명", "풀 조명", "무빙 온", "컬러 전환"]
-        case .FLOOR:
-            return ["출연자 대기", "입장", "큐 전환", "준비", "소품 확인", "안전 확인"]
+    private func persistMacroOrder() {
+        MacroLayoutStore.save(channel: controller.selfPeer?.channel ?? .ALL, items: macros)
+    }
+
+    private func setMacroColor(_ item: String, _ color: String) {
+        if color == "auto" {
+            macroColors.removeValue(forKey: item)
+        } else {
+            macroColors[item] = color
+        }
+        MacroLayoutStore.saveColors(channel: controller.selfPeer?.channel ?? .ALL, colors: macroColors)
+    }
+
+    private func macMacroButton(_ item: String, height: CGFloat) -> some View {
+        let paint = macroColors[item]
+        return Button(item) {
+            if editingMacros {
+                coloringMacro = item
+            } else {
+                controller.sendTextCaptionQuick(item)
+            }
+        }
+        .font(height >= 60 ? .title3.weight(.bold) : .body.weight(.semibold))
+        .lineLimit(2)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(MacroPaint.fill(paint))
+        .foregroundStyle(MacroPaint.ink(paint))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(.plain)
+        .onDrag {
+            draggingMacro = item
+            return NSItemProvider(object: item as NSString)
+        }
+        .onDrop(of: [.text], delegate: MacMacroDropDelegate(
+            item: item,
+            items: $macros,
+            dragging: $draggingMacro,
+            onCommit: { persistMacroOrder() }
+        ))
+        .contextMenu {
+            Button("색 바꾸기") { coloringMacro = item }
         }
     }
 
@@ -653,15 +728,7 @@ struct MacConsoleView: View {
         .buttonStyle(.plain)
     }
 
-    private func quick(_ text: String) -> some View {
-        Button(text) { controller.sendTextCaptionQuick(text) }
-            .font(.caption.weight(.semibold))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(bg)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .buttonStyle(.plain)
-    }
+   
 
     private func consoleButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
@@ -927,5 +994,29 @@ private extension IntercomController {
     func sendTextCaptionQuick(_ text: String) {
         textCaptionDraft = text
         sendTextCaption()
+    }
+}
+
+private struct MacMacroDropDelegate: DropDelegate {
+    let item: String
+    @Binding var items: [String]
+    @Binding var dragging: String?
+    var onCommit: () -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != item,
+              let from = items.firstIndex(of: dragging),
+              let to = items.firstIndex(of: item) else { return }
+        items.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        onCommit()
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
