@@ -372,15 +372,18 @@ final class IntercomController: ObservableObject {
         webrtc.setTransmitEnabled(live)
         webrtc.setLocalMuted(muted)
         // 송신 중만 STT — 루프백으로 타인 말이 내 자막이 되지 않게
-        if speech.requiresTextFallback { return }
         if live {
             speechCommitGraceUntil = nil
             lastCommittedSpeech = ""
-            speech.start()
+            if !speech.requiresTextFallback {
+                speech.start()
+            }
         } else {
             speechCommitGraceUntil = Date().addingTimeInterval(4.0)
             let leftover = pendingSpeech.isEmpty ? speech.interimText : pendingSpeech
-            speech.stop()
+            if speech.isRunning {
+                speech.stop()
+            }
             if !leftover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 commitLocalSpeech(leftover, allowGrace: true)
             } else {

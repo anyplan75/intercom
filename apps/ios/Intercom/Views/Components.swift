@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ConnectionBadgeView: View {
     let badge: ConnectionBadge
@@ -50,6 +51,102 @@ extension Color {
         var value: UInt64 = 0
         Scanner(string: cleaned).scanHexInt64(&value)
         self.init(hex: UInt32(value))
+    }
+}
+
+/// PTT는 누르고 있는 동안만 송신한다. SwiftUI 손짓은 화면이 다시 그려지면
+/// 손가락을 떼지 않아도 끝날 수 있어, 터치가 끝날 때까지 유지를 UIKit이 맡는다.
+struct PTTHoldPad: UIViewRepresentable {
+    let held: Bool
+    let onChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onChange: onChange)
+    }
+
+    func makeUIView(context: Context) -> PTTHoldUIView {
+        let view = PTTHoldUIView()
+        view.onChange = { context.coordinator.onChange($0) }
+        view.apply(held: held)
+        return view
+    }
+
+    func updateUIView(_ view: PTTHoldUIView, context: Context) {
+        context.coordinator.onChange = onChange
+        view.onChange = { context.coordinator.onChange($0) }
+        view.apply(held: held)
+    }
+
+    final class Coordinator {
+        var onChange: (Bool) -> Void
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+        }
+    }
+}
+
+final class PTTHoldUIView: UIView {
+    var onChange: ((Bool) -> Void)?
+    private let label = UILabel()
+    private var holding = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        label.textAlignment = .center
+        label.font = .systemFont(ofSize: 22, weight: .heavy)
+        label.isUserInteractionEnabled = false
+        addSubview(label)
+        layer.cornerRadius = 16
+        layer.borderWidth = 2
+        apply(held: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        label.frame = bounds
+    }
+
+    func apply(held: Bool) {
+        label.text = held ? "송신 중" : "PTT"
+        accessibilityLabel = label.text
+        if held {
+            backgroundColor = UIColor(red: 0x22 / 255, green: 0xC5 / 255, blue: 0x5E / 255, alpha: 1)
+            label.textColor = .black
+            layer.borderColor = UIColor(red: 0x22 / 255, green: 0xC5 / 255, blue: 0x5E / 255, alpha: 1).cgColor
+        } else {
+            backgroundColor = UIColor(red: 0x0D / 255, green: 0x0F / 255, blue: 0x12 / 255, alpha: 1)
+            label.textColor = UIColor(red: 0xE8 / 255, green: 0xED / 255, blue: 0xF5 / 255, alpha: 1)
+            layer.borderColor = UIColor(red: 0x2A / 255, green: 0x31 / 255, blue: 0x3C / 255, alpha: 1).cgColor
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !holding else { return }
+        holding = true
+        onChange?(true)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        endHold()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        endHold()
+    }
+
+    private func endHold() {
+        guard holding else { return }
+        holding = false
+        onChange?(false)
     }
 }
 

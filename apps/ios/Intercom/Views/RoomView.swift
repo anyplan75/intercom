@@ -469,28 +469,12 @@ struct RoomView: View {
                 .foregroundStyle(controller.handsFree ? Color.white : IntercomTheme.text)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                Text(controller.pttHeld ? "송신 중" : "PTT")
-                    .font(.title2.weight(.heavy))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 88)
-                    .background(controller.pttHeld ? IntercomTheme.preview : IntercomTheme.bg)
-                    .foregroundStyle(controller.pttHeld ? Color.black : IntercomTheme.text)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(controller.pttHeld ? IntercomTheme.preview : IntercomTheme.line, lineWidth: 2)
-                    )
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { _ in
-                                if !controller.pttHeld {
-                                    controller.setPttHeld(true)
-                                }
-                            }
-                            .onEnded { _ in
-                                controller.setPttHeld(false)
-                            }
-                    )
+                PTTHoldPad(held: controller.pttHeld) { held in
+                    controller.setPttHeld(held)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 Button(controller.muted ? "뮤트 ON" : "뮤트") {
                     controller.setMuted(!controller.muted)
