@@ -125,13 +125,9 @@ struct RoomView: View {
                 .fixedSize()
             Spacer(minLength: 4)
             Button("모니터") { showStageMonitor = true }
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Button("더보기") { showMore.toggle() }
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                .buttonStyle(HeaderChipButtonStyle())
+            Button(showMore ? "닫기" : "설정") { showMore.toggle() }
+                .buttonStyle(HeaderChipButtonStyle())
         }
         .padding(.horizontal, 10)
         .frame(height: 48)
@@ -210,7 +206,7 @@ struct RoomView: View {
             Circle()
                 .fill(name == nil ? IntercomTheme.muted.opacity(0.4) : IntercomTheme.preview)
                 .frame(width: 8, height: 8)
-            Text(name.map { "발화: \($0)" } ?? "발화 대기")
+            Text(name.map { "대화: \($0)" } ?? "대화 대기")
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
             Spacer()
@@ -233,7 +229,8 @@ struct RoomView: View {
     private var captionList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
-                if !controller.interimCaption.isEmpty {
+                if !controller.interimCaption.isEmpty,
+                   captionVisible(rememberedChannel(id: "interim-local", peerId: controller.selfPeer?.peerId)) {
                     captionRow(
                         id: "interim-local",
                         at: Date(),
@@ -243,7 +240,7 @@ struct RoomView: View {
                         interim: true
                     )
                 }
-                ForEach(controller.captions.filter(\.interim)) { line in
+                ForEach(visibleInterimCaptions) { line in
                     captionRow(
                         id: line.id,
                         at: parseDate(line.at),
@@ -253,7 +250,7 @@ struct RoomView: View {
                         interim: true
                     )
                 }
-                ForEach(Array(controller.captions.filter { !$0.interim }.suffix(30).reversed())) { line in
+                ForEach(visibleFinalCaptions) { line in
                     captionRow(
                         id: line.id,
                         at: parseDate(line.at),
@@ -263,7 +260,7 @@ struct RoomView: View {
                         interim: false
                     )
                 }
-                if controller.captions.filter({ !$0.interim }).isEmpty && controller.interimCaption.isEmpty {
+                if visibleFinalCaptions.isEmpty && visibleInterimCaptions.isEmpty && !localInterimVisible {
                     Text("아직 자막이 없습니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
@@ -571,6 +568,29 @@ struct RoomView: View {
         controller.room?.participants.first(where: { $0.peerId == peerId })?.channel ?? .ALL
     }
 
+    private var localInterimVisible: Bool {
+        guard !controller.interimCaption.isEmpty else { return false }
+        return captionVisible(rememberedChannel(id: "interim-local", peerId: controller.selfPeer?.peerId))
+    }
+
+    private var visibleInterimCaptions: [CaptionLine] {
+        controller.captions.filter(\.interim).filter {
+            captionVisible(rememberedChannel(id: $0.id, peerId: $0.fromPeerId))
+        }
+    }
+
+    private var visibleFinalCaptions: [CaptionLine] {
+        Array(controller.captions.filter { !$0.interim }.suffix(30).reversed()).filter {
+            captionVisible(rememberedChannel(id: $0.id, peerId: $0.fromPeerId))
+        }
+    }
+
+    /// 전체 탭은 모든 자막, 다른 탭은 그 탭 그룹 자막만 본다.
+    private func captionVisible(_ channel: ChannelId) -> Bool {
+        let tab = controller.selfPeer?.channel ?? .ALL
+        return tab == .ALL || channel == tab
+    }
+
     private func rememberedChannel(id: String, peerId: String?) -> ChannelId {
         if let saved = captionChannels[id] { return saved }
         return peerId.map(channelFor) ?? (controller.selfPeer?.channel ?? .ALL)
@@ -636,6 +656,21 @@ struct RoomView: View {
 
     private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
         UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+}
+
+struct HeaderChipButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(IntercomTheme.bg)
+            .foregroundStyle(IntercomTheme.text)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(IntercomTheme.line, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
