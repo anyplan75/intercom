@@ -29,7 +29,7 @@ final class SignalingClient: ObservableObject {
     func connect(serverURL: String) {
         disconnect()
         guard let url = URL(string: serverURL) else {
-            lastError = "서버 URL이 올바르지 않습니다"
+            lastError = "연결 주소가 올바르지 않습니다"
             return
         }
         let manager = SocketManager(
