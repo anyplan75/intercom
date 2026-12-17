@@ -1,8 +1,10 @@
 import Foundation
+import SwiftUI
 
-/// 아이폰 채널별 상용구 — 기기 로컬 저장. 서버 계약을 바꾸지 않음.
+/// 아이폰·아이패드 채널별 상용구 — 기기 로컬 저장. 서버 계약을 바꾸지 않음.
 enum PhoneMacroStore {
     private static let prefix = "intercom.phoneMacros."
+    private static let colorPrefix = "intercom.phoneMacroColors."
 
     static func defaults(for channel: ChannelId) -> [String] {
         switch channel {
@@ -30,6 +32,14 @@ enum PhoneMacroStore {
     static func save(channel: ChannelId, items: [String]) {
         UserDefaults.standard.set(items, forKey: prefix + channel.rawValue)
     }
+
+    static func loadColors(channel: ChannelId) -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: colorPrefix + channel.rawValue) as? [String: String] ?? [:]
+    }
+
+    static func saveColors(channel: ChannelId, colors: [String: String]) {
+        UserDefaults.standard.set(colors, forKey: colorPrefix + channel.rawValue)
+    }
 }
 
 enum PhoneCueTone {
@@ -49,5 +59,46 @@ enum PhoneCueTone {
             return .wait
         }
         return .normal
+    }
+}
+
+/// 상용구 버튼 색. 저장값은 이름만 두고, 다시 켜도 같은 색을 쓴다.
+struct PhoneMacroPaintChoice: Identifiable {
+    let id: String
+    let label: String
+}
+
+enum PhoneMacroPaint {
+    static let choices: [PhoneMacroPaintChoice] = [
+        PhoneMacroPaintChoice(id: "auto", label: "기본"),
+        PhoneMacroPaintChoice(id: "yellow", label: "노랑"),
+        PhoneMacroPaintChoice(id: "green", label: "초록"),
+        PhoneMacroPaintChoice(id: "red", label: "빨강"),
+        PhoneMacroPaintChoice(id: "blue", label: "파랑"),
+        PhoneMacroPaintChoice(id: "orange", label: "주황"),
+        PhoneMacroPaintChoice(id: "purple", label: "보라"),
+    ]
+
+    static func fill(_ id: String?, item: String) -> Color {
+        switch id {
+        case "yellow": return Color.yellow.opacity(0.85)
+        case "green": return IntercomTheme.preview.opacity(0.9)
+        case "red": return IntercomTheme.danger.opacity(0.9)
+        case "blue": return Color.blue.opacity(0.85)
+        case "orange": return Color.orange.opacity(0.9)
+        case "purple": return Color.purple.opacity(0.85)
+        default:
+            switch PhoneCueTone.from(item) {
+            case .wait: return Color.yellow.opacity(0.25)
+            case .go: return IntercomTheme.preview.opacity(0.25)
+            case .cut: return IntercomTheme.danger.opacity(0.25)
+            case .normal: return IntercomTheme.panel
+            }
+        }
+    }
+
+    static func ink(_ id: String?, item: String) -> Color {
+        if let id, id != "auto" { return id == "yellow" ? Color.black : Color.white }
+        return PhoneCueTone.from(item) == .normal ? IntercomTheme.text : Color.white
     }
 }

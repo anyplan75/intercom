@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 아이폰 세로 한 손 UI. 맥 Catalyst 레이아웃·WebRTC·STT·세션은 이 파일에서 바꾸지 않음.
 struct RoomView: View {
@@ -12,6 +13,10 @@ struct RoomView: View {
     @State private var keepAwake = true
     @State private var touchLocked = false
     @State private var macros: [String] = []
+    @State private var macroColors: [String: String] = [:]
+    @State private var editingMacros = false
+    @State private var coloringMacro: String?
+    @State private var draggingMacro: String?
     @State private var ackedIds: Set<String> = []
     @State private var addingMacro = false
     @State private var newMacroDraft = ""
@@ -98,6 +103,20 @@ struct RoomView: View {
             TextField("문구", text: $newMacroDraft)
             Button("저장") { addMacro() }
             Button("취소", role: .cancel) { newMacroDraft = "" }
+        }
+        .confirmationDialog("상용구 색", isPresented: Binding(
+            get: { coloringMacro != nil },
+            set: { if !$0 { coloringMacro = nil } }
+        ), titleVisibility: .visible) {
+            ForEach(PhoneMacroPaint.choices, id: \.id) { choice in
+                Button(choice.label) {
+                    if let item = coloringMacro {
+                        setMacroColor(item, choice.id)
+                    }
+                    coloringMacro = nil
+                }
+            }
+            Button("취소", role: .cancel) { coloringMacro = nil }
         }
     }
 
@@ -328,50 +347,110 @@ struct RoomView: View {
         )
     }
 
-    // MARK: - 탭별 상용구 (2줄 + 가로 스크롤, 칩 찌그러짐 없음)
+    // MARK: - 탭별 상용구. 개수가 적으면 크게, 많으면 화면 너비에 나눠 누르게 한다.
 
     private func macroStrip(channel: ChannelId) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(
-                rows: [GridItem(.fixed(40), spacing: 6), GridItem(.fixed(40), spacing: 6)],
-                spacing: 6
-            ) {
-                ForEach(macros, id: \.self) { item in
-                    Button(item) { sendMacroText(item) }
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let slots = macros.count + 1
+        let columns = macroColumns(count: slots, pad: pad)
+        let buttonHeight = macroButtonHeight(count: slots, pad: pad)
+        let rows = Int(ceil(Double(slots) / Double(columns)))
+        let areaHeight = min(CGFloat(rows) * (buttonHeight + 8) + (editingMacros ? 28 : 4), pad ? 340 : 240)
+        return VStack(alignment: .leading, spacing: 6) {
+            if editingMacros {
+                HStack {
+                    Text("끌어서 순서, 눌러서 색")
+                        .font(.caption)
+                        .foregroundStyle(IntercomTheme.muted)
+                    Spacer()
+                    Button("편집 끝") { editingMacros = false }
                         .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(macroBackground(item))
-                        .foregroundStyle(macroForeground(item))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(
-                                    toneColor(PhoneCueTone.from(item)),
-                                    lineWidth: PhoneCueTone.from(item) == .normal ? 1 : 2
-                                )
-                        )
-                        .contextMenu {
-                            Button("삭제", role: .destructive) { deleteMacro(item) }
-                        }
                 }
-                Button {
-                    addingMacro = true
-                } label: {
-                    Text("+")
-                        .font(.headline.weight(.bold))
-                        .frame(width: 40, height: 40)
-                        .background(IntercomTheme.panel)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(IntercomTheme.line, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
             }
-            .padding(.vertical, 2)
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns),
+                    spacing: 8
+                ) {
+                    ForEach(macros, id: \.self) { item in
+                        macroButton(item, height: buttonHeight)
+                    }
+                    Button {
+                        addingMacro = true
+                    } label: {
+                        Text("+")
+                            .font(.title3.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: buttonHeight)
+                            .background(IntercomTheme.panel)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(IntercomTheme.line, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
-        .frame(height: 90)
+        .frame(height: areaHeight)
+    }
+
+    private func macroButton(_ item: String, height: CGFloat) -> some View {
+        let paint = macroColors[item]
+        return Button(item) {
+            if editingMacros {
+                coloringMacro = item
+            } else {
+                sendMacroText(item)
+            }
+        }
+        .font(height >= 60 ? .title3.weight(.bold) : .body.weight(.semibold))
+        .lineLimit(2)
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(PhoneMacroPaint.fill(paint, item: item))
+        .foregroundStyle(PhoneMacroPaint.ink(paint, item: item))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(
+                    paint == nil || paint == "auto" ? toneColor(PhoneCueTone.from(item)) : Color.white.opacity(0.35),
+                    lineWidth: PhoneCueTone.from(item) == .normal ? 1 : 2
+                )
+        )
+        .buttonStyle(.plain)
+        .onDrag {
+            draggingMacro = item
+            return NSItemProvider(object: item as NSString)
+        }
+        .onDrop(of: [.text], delegate: MacroDropDelegate(
+            item: item,
+            items: $macros,
+            dragging: $draggingMacro,
+            onCommit: { persistMacroOrder() }
+        ))
+        .contextMenu {
+            Button("색 바꾸기") { coloringMacro = item }
+            Button("삭제", role: .destructive) { deleteMacro(item) }
+        }
+    }
+
+    private func macroColumns(count: Int, pad: Bool) -> Int {
+        if pad {
+            if count <= 4 { return 2 }
+            if count <= 9 { return 3 }
+            return 4
+        }
+        if count <= 2 { return 1 }
+        if count <= 6 { return 2 }
+        return 3
+    }
+
+    private func macroButtonHeight(count: Int, pad: Bool) -> CGFloat {
+        if count <= 2 { return pad ? 84 : 72 }
+        if count <= 4 { return pad ? 72 : 60 }
+        if count <= 8 { return pad ? 58 : 52 }
+        return 46
     }
 
     // MARK: - 하단 PTT · 핸즈프리 · 뮤트
@@ -462,6 +541,11 @@ struct RoomView: View {
                     showMore = false
                 }
                 .buttonStyle(ToggleButtonStyle(active: touchLocked))
+                Button("상용구 편집") {
+                    editingMacros = true
+                    showMore = false
+                }
+                .buttonStyle(SecondaryButtonStyle())
                 HStack {
                     Button("참가자 \(room.participants.count)") { showParticipants = true }
                     Button("QR 초대") { showQR = true }
@@ -534,6 +618,22 @@ struct RoomView: View {
     private func reloadMacros() {
         let channel = controller.selfPeer?.channel ?? .ALL
         macros = PhoneMacroStore.load(channel: channel)
+        macroColors = PhoneMacroStore.loadColors(channel: channel)
+    }
+
+    private func persistMacroOrder() {
+        let channel = controller.selfPeer?.channel ?? .ALL
+        PhoneMacroStore.save(channel: channel, items: macros)
+    }
+
+    private func setMacroColor(_ item: String, _ color: String) {
+        let channel = controller.selfPeer?.channel ?? .ALL
+        if color == "auto" {
+            macroColors.removeValue(forKey: item)
+        } else {
+            macroColors[item] = color
+        }
+        PhoneMacroStore.saveColors(channel: channel, colors: macroColors)
     }
 
     private func sendMacroText(_ text: String) {
@@ -558,10 +658,12 @@ struct RoomView: View {
     private func deleteMacro(_ item: String) {
         let channel = controller.selfPeer?.channel ?? .ALL
         macros.removeAll { $0 == item }
+        macroColors.removeValue(forKey: item)
         if macros.isEmpty {
             macros = PhoneMacroStore.defaults(for: channel)
         }
         PhoneMacroStore.save(channel: channel, items: macros)
+        PhoneMacroStore.saveColors(channel: channel, colors: macroColors)
     }
 
     private func channelFor(_ peerId: String) -> ChannelId {
@@ -637,25 +739,37 @@ struct RoomView: View {
         }
     }
 
-    private func macroBackground(_ item: String) -> Color {
-        switch PhoneCueTone.from(item) {
-        case .wait: return Color.yellow.opacity(0.25)
-        case .go: return IntercomTheme.preview.opacity(0.25)
-        case .cut: return IntercomTheme.danger.opacity(0.25)
-        case .normal: return IntercomTheme.panel
-        }
-    }
-
-    private func macroForeground(_ item: String) -> Color {
-        PhoneCueTone.from(item) == .normal ? IntercomTheme.text : Color.white
-    }
-
     private func applyWake() {
         UIApplication.shared.isIdleTimerDisabled = keepAwake
     }
 
     private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
         UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+}
+
+/// 상용구를 다른 버튼 위에 놓으면 그 자리로 옮긴다.
+private struct MacroDropDelegate: DropDelegate {
+    let item: String
+    @Binding var items: [String]
+    @Binding var dragging: String?
+    var onCommit: () -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != item,
+              let from = items.firstIndex(of: dragging),
+              let to = items.firstIndex(of: item) else { return }
+        items.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        onCommit()
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
 
