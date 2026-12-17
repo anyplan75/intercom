@@ -15,6 +15,7 @@ struct MacConsoleView: View {
     @State private var pinnedCaptionId: String?
     @State private var autoScroll = true
     @State private var showMore = false
+    @State private var macros: [String] = []
     @State private var showQR = false
     @State private var showStageMonitor = false
     @State private var showParticipants = false
@@ -70,7 +71,11 @@ struct MacConsoleView: View {
                 showQR = true
             }
             rememberCaptionChannels()
+            reloadMacros()
             pingRtt()
+        }
+        .onChange(of: controller.selfPeer?.channel) { _ in
+            reloadMacros()
         }
         .onChange(of: controller.captions.count) { _ in
             rememberCaptionChannels()
@@ -132,7 +137,7 @@ struct MacConsoleView: View {
             HStack(spacing: 6) {
                 consoleButton("QR 초대") { showQR = true }
                 consoleButton("모니터") { showStageMonitor = true }
-                consoleButton(showMore ? "닫기" : "기타 설정") { showMore.toggle() }
+                consoleButton(showMore ? "닫기" : "설정") { showMore.toggle() }
                 consoleButton("나가기") { controller.leave() }
             }
         }
@@ -400,7 +405,8 @@ struct MacConsoleView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
-                        if !controller.interimCaption.isEmpty {
+                        if !controller.interimCaption.isEmpty,
+                           captionVisible(controller.selfPeer?.channel ?? .ALL) {
                             captionRow(
                                 id: "interim",
                                 at: Date(),
@@ -409,6 +415,19 @@ struct MacConsoleView: View {
                                 text: controller.interimCaption,
                                 interim: true
                             )
+                        }
+                        ForEach(controller.captions.filter(\.interim)) { line in
+                            let channel = captionChannels[line.id] ?? channelFor(peerId: line.fromPeerId)
+                            if captionVisible(channel) {
+                                captionRow(
+                                    id: line.id,
+                                    at: parseDate(line.at),
+                                    channel: channel,
+                                    speaker: line.nickname,
+                                    text: line.text,
+                                    interim: true
+                                )
+                            }
                         }
                         ForEach(visibleCaptions) { line in
                             captionRow(
@@ -441,15 +460,20 @@ struct MacConsoleView: View {
         let finals = controller.captions.filter { !$0.interim }.reversed()
         return finals.filter { line in
             if let pinnedCaptionId, line.id != pinnedCaptionId { return false }
+            let ch = captionChannels[line.id] ?? channelFor(peerId: line.fromPeerId)
+            guard captionVisible(ch) else { return false }
             switch captionFilter {
-            case .all: return true
-            case .mine:
-                let ch = channelFor(peerId: line.fromPeerId)
-                return ch == .ALL || ch == controller.selfPeer?.channel
+            case .all, .mine: return true
             case .cue:
                 return isCueText(line.text)
             }
         }
+    }
+
+    /// 전체 탭은 모든 자막, 다른 탭은 그 탭 그룹 자막만 본다.
+    private func captionVisible(_ channel: ChannelId) -> Bool {
+        let tab = controller.selfPeer?.channel ?? .ALL
+        return tab == .ALL || channel == tab
     }
 
     private func captionRow(
@@ -552,12 +576,12 @@ struct MacConsoleView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .buttonStyle(.plain)
 
-            Text("퀵 메시지")
+            Text(macroTitle)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(IntercomTheme.muted)
-            quick("카메라 준비")
-            quick("오디오 체크")
-            quick("조명 암전 대기")
+            ForEach(macros, id: \.self) { item in
+                quick(item)
+            }
 
             Spacer()
             deviceFooter
@@ -590,6 +614,30 @@ struct MacConsoleView: View {
     }
 
     // MARK: - helpers
+
+    private var macroTitle: String {
+        let channel = controller.selfPeer?.channel ?? .ALL
+        return channel == .ALL ? "전체 상용구" : "\(channel.label) 상용구"
+    }
+
+    private func reloadMacros() {
+        macros = Self.macros(for: controller.selfPeer?.channel ?? .ALL)
+    }
+
+    private static func macros(for channel: ChannelId) -> [String] {
+        switch channel {
+        case .ALL:
+            return ["대기", "고", "홀드", "컷", "전체 주목"]
+        case .VIDEO:
+            return ["카메라 준비", "풀샷", "클로즈업", "줌인/아웃", "녹화 시작", "컷"]
+        case .AUDIO:
+            return ["마이크 온", "뮤트", "BGM 큐", "볼륨 업", "볼륨 다운", "하울링 주의"]
+        case .LIGHT:
+            return ["암전 대기", "암전", "핀 조명", "풀 조명", "무빙 온", "컬러 전환"]
+        case .FLOOR:
+            return ["출연자 대기", "입장", "큐 전환", "준비", "소품 확인", "안전 확인"]
+        }
+    }
 
     private func cueButton(_ macro: MacroId, color: Color) -> some View {
         Button(macro.label) {

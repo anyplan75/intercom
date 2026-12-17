@@ -29,6 +29,7 @@ final class SpeechRecognizerManager: ObservableObject {
     private var captionTask: SFSpeechRecognitionTask?
     private var captionEpoch = 0
     private var captionBusy = false
+    private var captionUsedServer = false
 
     init() {
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
@@ -228,6 +229,7 @@ final class SpeechRecognizerManager: ObservableObject {
         captionTask?.cancel()
         captionTask = nil
         captionBusy = false
+        captionUsedServer = false
         captionEpoch += 1
         captionLock.lock()
         captionBuffers.removeAll()
@@ -258,12 +260,11 @@ final class SpeechRecognizerManager: ObservableObject {
         }
         captionBusy = true
         let epoch = captionEpoch
+        let onDevice = recognizer.supportsOnDeviceRecognition && !captionUsedServer
         captionTask?.cancel()
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = false
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
+        request.requiresOnDeviceRecognition = onDevice
         captionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -282,6 +283,12 @@ final class SpeechRecognizerManager: ObservableObject {
                         self.interimText = text
                         self.onInterim?(text)
                     }
+                    return
+                }
+                if error != nil, onDevice, !self.captionUsedServer {
+                    self.captionUsedServer = true
+                    self.captionBusy = false
+                    self.recognizeCaptionFile(final: final)
                 }
             }
         }
