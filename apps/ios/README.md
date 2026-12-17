@@ -30,7 +30,7 @@ Xcode가 프로젝트를 열면 자동으로 해석합니다.
 - `NSCameraUsageDescription` — QR 스캔
 - `NSSpeechRecognitionUsageDescription` — 음성 자막
 - `UIBackgroundModes` = `audio` — 백그라운드 오디오
-- 호스트는 앱을 켜면 총괄로 시작. 참가자는 비밀번호·QR·`?k=` 링크. 방 번호는 화면에 없음.
+- 앱을 다시 켜도 이전 선택을 기억하지 않음. 아이폰은 게스트로만 입장. 아이패드·맥은 총괄 또는 게스트를 고름. 게스트는 비밀번호·QR·`?k=` 링크. 방 번호는 화면에 없음.
 
 ## 실행 전 준비
 
