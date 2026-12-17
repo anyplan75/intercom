@@ -187,6 +187,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const listenMutedRef = useRef(false);
   const volumesRef = useRef<Record<string, number>>({});
   const recorderRef = useRef<VoiceClipRecorder>(new VoiceClipRecorder());
+  const pendingSpeechRef = useRef("");
+  const lastCommittedSpeechRef = useRef("");
+  const speechGraceUntilRef = useRef(0);
   const playbackRef = useRef<ClipPlayback | null>(null);
   const grantClipIdRef = useRef<string | null>(null);
   const enqueueBusyRef = useRef(false);
@@ -227,16 +230,59 @@ export function useIntercomSession(): UseIntercomSessionResult {
   }, []);
 
   /** 송신 중일 때만 STT — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리는 것 방지 */
+  const commitLocalSpeech = useCallback(
+    (text: string, allowGrace: boolean) => {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        pendingSpeechRef.current = "";
+        setInterimCaption("");
+        return;
+      }
+      const recording = isRecordingLocal();
+      const inGrace = allowGrace && Date.now() < speechGraceUntilRef.current;
+      if (!recording && !inGrace) {
+        pendingSpeechRef.current = "";
+        setInterimCaption("");
+        return;
+      }
+      if (trimmed === lastCommittedSpeechRef.current) {
+        pendingSpeechRef.current = "";
+        setInterimCaption("");
+        return;
+      }
+      lastCommittedSpeechRef.current = trimmed;
+      pendingSpeechRef.current = "";
+      setInterimCaption("");
+      socketRef.current?.emit(ClientEvents.captionText, { text: trimmed, interim: false });
+      pushFinalCaption({
+        id: `${Date.now()}-local`,
+        fromPeerId: selfRef.current?.peerId || "local",
+        nickname: selfRef.current?.nickname || "나",
+        role: selfRef.current?.role || "crew",
+        text: trimmed,
+        interim: false,
+        at: new Date().toISOString(),
+        local: true,
+      });
+    },
+    [isRecordingLocal, pushFinalCaption],
+  );
+
   const syncSpeechCapture = useCallback(() => {
     const speech = speechRef.current;
     if (!speech) return;
     if (isRecordingLocal()) {
+      speechGraceUntilRef.current = 0;
+      lastCommittedSpeechRef.current = "";
       speech.start();
     } else {
+      speechGraceUntilRef.current = Date.now() + 1000;
+      const leftover = pendingSpeechRef.current;
       speech.stop();
-      setInterimCaption("");
+      if (leftover) commitLocalSpeech(leftover, true);
+      else setInterimCaption("");
     }
-  }, [isRecordingLocal]);
+  }, [commitLocalSpeech, isRecordingLocal]);
 
   const stopClipPlayback = useCallback(async () => {
     const pb = playbackRef.current;
@@ -779,27 +825,13 @@ export function useIntercomSession(): UseIntercomSessionResult {
           speechRef.current = createSpeechRecognizer({
             onInterim: (text) => {
               // 루프백·지연 결과 무시 — 로컬 녹음(PTT/핸즈프리) 중만 자막 송신
-              if (!isRecordingLocal()) return;
+              if (!isRecordingLocal() && Date.now() >= speechGraceUntilRef.current) return;
+              pendingSpeechRef.current = text;
               setInterimCaption(text);
               socket.emit(ClientEvents.captionText, { text, interim: true });
             },
             onFinal: (text) => {
-              if (!isRecordingLocal()) {
-                setInterimCaption("");
-                return;
-              }
-              setInterimCaption("");
-              socket.emit(ClientEvents.captionText, { text, interim: false });
-              pushFinalCaption({
-                id: `${Date.now()}-local`,
-                fromPeerId: selfRef.current?.peerId || "local",
-                nickname: selfRef.current?.nickname || values.nickname,
-                role: selfRef.current?.role || values.role,
-                text,
-                interim: false,
-                at: new Date().toISOString(),
-                local: true,
-              });
+              commitLocalSpeech(text, true);
             },
           });
           // 입장 직후 상시 STT 금지 — syncTransmit(송신 시)에서 start
@@ -814,6 +846,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     },
     [
       applyRemoteAudioGraph,
+      commitLocalSpeech,
       enqueueRecordedClip,
       isRecordingLocal,
       pushFinalCaption,
