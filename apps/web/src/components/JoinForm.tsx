@@ -46,11 +46,6 @@ export function JoinForm({
     }
     return defaultSignalingUrl();
   });
-  const [showAdvanced, setShowAdvanced] = useState(
-    () => !(typeof window !== "undefined"
-      ? (window.localStorage.getItem("intercom.signalingURL")?.trim() || defaultSignalingUrl())
-      : defaultSignalingUrl()).trim(),
-  );
   const [nickname, setNickname] = useState("");
   const [screen, setScreen] = useState<"host" | "join" | null>(
     opsMode || inviteFromLink ? "join" : null,
@@ -213,6 +208,7 @@ export function JoinForm({
     const parsed = parseInvitePayload(raw);
     if (parsed.signalingUrl) {
       setServerUrl(parsed.signalingUrl);
+      window.localStorage.setItem("intercom.signalingURL", parsed.signalingUrl);
     }
     if (parsed.inviteSecret) {
       setInviteSecret(parsed.inviteSecret);
@@ -289,7 +285,7 @@ export function JoinForm({
             : screen === "host"
               ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
               : screen === "join"
-                ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다. 서버 주소는 화면에 없습니다."
+                ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
                 : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."}
         </p>
         {featuresNote ? (
@@ -297,7 +293,7 @@ export function JoinForm({
         ) : null}
         {!serverUrl.trim() ? (
           <p className="mt-2 text-xs text-amber-200/90">
-            서버 주소를 아직 모릅니다. 아래 「고급 설정」에서 시그널링 URL을 넣으세요.
+            연결 설정이 없습니다. 페이지를 다시 열어 주세요.
           </p>
         ) : null}
       </div>
@@ -483,41 +479,6 @@ export function JoinForm({
             ) : null}
           </div>
         ) : null}
-
-        <div className="border-t border-ink-line pt-3">
-          <button
-            type="button"
-            className="text-xs text-ink-muted underline-offset-2 hover:text-ink-text hover:underline"
-            onClick={() => setShowAdvanced((v) => !v)}
-          >
-            {showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)"}
-          </button>
-          {showAdvanced ? (
-            <label className="mt-3 block space-y-1.5">
-              <span className="text-xs text-ink-muted">
-                시그널링 URL (보통 비움 · 빌드 env·자동 감지 사용)
-              </span>
-              <input
-                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-                value={serverUrl}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setServerUrl(next);
-                  const trimmed = next.trim().replace(/\/$/, "");
-                  if (trimmed) {
-                    window.localStorage.setItem("intercom.signalingURL", trimmed);
-                  } else {
-                    window.localStorage.removeItem("intercom.signalingURL");
-                  }
-                }}
-                placeholder="https://… (Funnel 또는 LAN)"
-                autoComplete="url"
-                inputMode="url"
-                spellCheck={false}
-              />
-            </label>
-          ) : null}
-        </div>
 
         {error ? (
           <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">

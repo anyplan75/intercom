@@ -11,7 +11,6 @@ import VisionKit
 struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
-    @State private var showAdvanced: Bool = Self.defaultServerURL().isEmpty
     @State private var nickname: String = ""
     /// 다시 켜도 이전 선택을 기억하지 않는다. 아이폰은 처음부터 게스트.
     @State private var screen: HostOrJoin? = Self.canChooseLead ? nil : .join
@@ -20,7 +19,6 @@ struct JoinView: View {
     @State private var channel: ChannelId = .ALL
     @State private var showScanner = false
     @State private var scanNote: String?
-    @FocusState private var signalingURLFocused: Bool
 
     private static let signalingURLDefaultsKey = "intercom.signalingURL"
 
@@ -47,7 +45,7 @@ struct JoinView: View {
                     Text(screen == .host
                          ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
                          : screen == .join
-                         ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다. 서버 주소는 화면에 없습니다."
+                         ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
                          : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
@@ -125,42 +123,8 @@ struct JoinView: View {
                         }
                     }
 
-                    Button {
-                        showAdvanced.toggle()
-                        if showAdvanced {
-                            DispatchQueue.main.async {
-                                signalingURLFocused = true
-                            }
-                        }
-                    } label: {
-                        Text(showAdvanced ? "고급 설정 숨기기" : "고급 설정 (서버 URL)")
-                            .font(.caption)
-                            .foregroundStyle(IntercomTheme.muted)
-                    }
-                    .buttonStyle(.plain)
-
-                    if showAdvanced {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("시그널링 URL")
-                                .font(.caption)
-                                .foregroundStyle(IntercomTheme.muted)
-                            TextField("https://… (Funnel 또는 LAN)", text: $serverURL)
-                                .textFieldStyle(.roundedBorder)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #if !targetEnvironment(macCatalyst)
-                                .keyboardType(.URL)
-                                #endif
-                                .focused($signalingURLFocused)
-                                .foregroundStyle(IntercomTheme.text)
-                                .onChange(of: serverURL) { newValue in
-                                    Self.persistSignalingURL(newValue)
-                                }
-                        }
-                    }
-
                     if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("서버 주소가 없습니다. 고급 설정에서 URL을 넣거나 빌드에 INTERCOM_SIGNALING_URL을 넣으세요.")
+                        Text("연결 설정이 없습니다. 앱을 다시 설치해 주세요.")
                             .font(.caption2)
                             .foregroundStyle(Color.orange.opacity(0.9))
                     }

@@ -60,7 +60,6 @@ fun JoinScreen(controller: IntercomController) {
     val pendingInvite by controller.pendingInvite.collectAsState()
 
     var serverUrl by remember { mutableStateOf(defaultSignalingUrl()) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var nickname by remember { mutableStateOf("") }
     // 태블릿만 총괄을 고를 수 있다. 폰은 항상 게스트. 이전 선택은 기억하지 않는다.
     val canChooseLead = LocalConfiguration.current.smallestScreenWidthDp >= 600
@@ -135,7 +134,7 @@ fun JoinScreen(controller: IntercomController) {
             when {
                 !choseStart -> "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."
                 hostScreen -> "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
-                else -> "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다. 서버 주소는 화면에 없습니다."
+                else -> "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
             },
             color = InkMuted,
             fontSize = 14.sp
@@ -238,27 +237,9 @@ fun JoinScreen(controller: IntercomController) {
                 }
             }
 
-            Text(
-                if (showAdvanced) "고급 설정 숨기기" else "고급 설정 (서버 URL)",
-                color = InkMuted,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clickable { showAdvanced = !showAdvanced }
-                    .padding(vertical = 4.dp)
-            )
-            if (showAdvanced) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("시그널링 URL (보통 비움)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = fieldColors,
-                    singleLine = true
-                )
-            }
             if (serverUrl.isBlank()) {
                 Text(
-                    "서버 주소가 없습니다. 고급 설정에서 URL을 넣거나 local.properties 에 intercom.signaling.url 을 넣으세요.",
+                    "연결 설정이 없습니다. 앱을 다시 설치해 주세요.",
                     color = InkDanger.copy(alpha = 0.9f),
                     fontSize = 12.sp
                 )

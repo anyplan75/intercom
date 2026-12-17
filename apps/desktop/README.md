@@ -5,15 +5,13 @@
 
 ## 시그널링 URL
 
-- UI 기본은 **숨김** (방 번호·서버 주소 없음). 데스크톱을 켜거나 다시 켜면 총괄 또는 게스트를 고릅니다. 이전 선택은 기억하지 않습니다. 게스트는 비밀번호·QR·문자 링크.
-- 수동 URL은 웹과 같이 **「고급 설정」** 에서만.
-- 앱 기본 시작 주소는 Funnel(시그널링+웹 같은 출처)입니다 → `default-config.json`의 `startUrl`  
-  (`https://juns-macmini.tail894959.ts.net`).
+- UI 기본은 **숨김** (방 번호·연결 주소 없음). 데스크톱을 켜거나 다시 켜면 총괄 또는 게스트를 고릅니다. 이전 선택은 기억하지 않습니다. 게스트는 비밀번호·QR·문자 링크. 시작 화면과 입장 화면에 고급 설정이나 주소 입력칸이 없습니다.
+- 앱 기본 시작 주소는 Funnel(시그널링+웹 같은 출처)이며 `default-config.json`의 `startUrl`에만 둡니다. 주소 값은 이 문서에 적지 않습니다.
 - **bundle id**: `com.anyplan.intercom.desktop` (TestFlight/Catalyst `com.anyplan.intercom` 과 분리 — 메뉴바 이름이 Intercom이어도 다른 앱).
 - 덮어쓰기:
   - 환경변수 `INTERCOM_DESKTOP_URL`
   - 사용자 설정 `~/Library/Application Support/Intercom/desktop-config.json` 의 `startUrl`
-  - 실행 인자 `--local` 또는 `INTERCOM_DESKTOP_LOCAL=1` → 번들 `web-out` 로컬 서버 (LAN·오프라인 UI). 이 경우 CORS 때문에 Funnel API는 막힐 수 있으니, **같은 LAN의 시그널링(:3100)** 을 고급 설정에 넣거나 Funnel `startUrl`을 쓰세요.
+  - 실행 인자 `--local` 또는 `INTERCOM_DESKTOP_LOCAL=1` → 번들 `web-out` 로컬 서버 (LAN·오프라인 UI). 이 경우 CORS 때문에 Funnel API는 막힐 수 있으니, 같은 LAN 시그널링은 빌드·설정 파일로만 맞춥니다. 화면에서 주소를 입력하지 않습니다.
 
 ## 개발 실행
 
