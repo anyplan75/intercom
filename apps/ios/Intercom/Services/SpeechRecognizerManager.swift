@@ -16,11 +16,18 @@ final class SpeechRecognizerManager: ObservableObject {
     var onInterim: ((String) -> Void)?
     var onFinal: ((String) -> Void)?
 
-    private let audioEngine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
     private var wantsRunning = false
+    /// WebRTC가 이미 마이크를 쓰는 동안 두 번째 AVAudioEngine을 켜면
+    /// 아이패드에서 앱이 종료될 수 있다. 자막용 소리는 녹음기로만 모은다.
+    private var recorder: AVAudioRecorder?
+    private var recordingURL: URL?
+    private let captionLock = NSLock()
+    private var captionTimer: Timer?
+    private var captionTask: SFSpeechRecognitionTask?
+    private var captionEpoch = 0
+    private var captionBusy = false
+    private var captionUsedServer = false
 
     init() {
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
@@ -58,94 +65,143 @@ final class SpeechRecognizerManager: ObservableObject {
             requiresTextFallback = true
             return
         }
-        stopEngineOnly()
+        if isRunning, recorder?.isRecording == true { return }
+        stopCaptureOnly()
 
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if #available(iOS 16, *) {
-            request.addsPunctuation = true
-        }
-        request.requiresOnDeviceRecognition = false
-        self.request = request
+        captionEpoch += 1
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("intercom-caption-\(captionEpoch).caf")
+        try? FileManager.default.removeItem(at: url)
 
-        let input = audioEngine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
-        }
+        let sessionRate = AVAudioSession.sharedInstance().sampleRate
+        let sampleRate = sessionRate > 0 ? sessionRate : 44_100
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
 
         do {
-            audioEngine.prepare()
-            try audioEngine.start()
+            let next = try AVAudioRecorder(url: url, settings: settings)
+            next.isMeteringEnabled = false
+            guard next.prepareToRecord(), next.record() else {
+                lastError = "자막 녹음을 시작하지 못했습니다."
+                return
+            }
+            recorder = next
+            recordingURL = url
         } catch {
-            lastError = "음성 인식 오디오 엔진 시작 실패"
-            requiresTextFallback = true
+            lastError = "자막 녹음을 시작하지 못했습니다."
             return
         }
 
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let result {
-                    let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if result.isFinal {
-                        self.interimText = ""
-                        if !text.isEmpty {
-                            self.onFinal?(text)
-                        }
-                    } else {
-                        self.interimText = text
-                        if !text.isEmpty {
-                            self.onInterim?(text)
-                        }
-                    }
-                }
-                if let error {
-                    let ns = error as NSError
-                    // 취소/무음은 재시작
-                    if ns.domain == "kAFAssistantErrorDomain" && (ns.code == 1110 || ns.code == 1101) {
-                        if self.wantsRunning {
-                            self.restartSoon()
-                        }
-                        return
-                    }
-                    self.lastError = error.localizedDescription
-                    if self.wantsRunning {
-                        self.requiresTextFallback = true
-                        self.restartSoon()
-                    }
-                } else if result?.isFinal == true, self.wantsRunning {
-                    self.restartSoon()
-                }
-            }
-        }
+        beginCaptionCapture()
         isRunning = true
     }
 
     func stop() {
         wantsRunning = false
-        stopEngineOnly()
+        recorder?.stop()
+        recorder = nil
+        captionTimer?.invalidate()
+        captionTimer = nil
+        recognizeCaptionFile(final: true)
         isRunning = false
-        interimText = ""
     }
 
-    private func restartSoon() {
-        stopEngineOnly()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, self.wantsRunning else { return }
-            self.start()
+    private func beginCaptionCapture() {
+        captionTimer?.invalidate()
+        captionTask?.cancel()
+        captionTask = nil
+        captionBusy = false
+        captionUsedServer = false
+        captionTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.recognizeCaptionFile(final: false)
+            }
         }
     }
 
-    private func stopEngineOnly() {
-        task?.cancel()
-        task = nil
-        request?.endAudio()
-        request = nil
-        if audioEngine.isRunning {
-            audioEngine.stop()
+    private func recognizeCaptionFile(final: Bool) {
+        guard let recognizer, let source = recordingURL else { return }
+        if captionBusy && !final { return }
+        guard FileManager.default.fileExists(atPath: source.path) else { return }
+
+        let snapshot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("intercom-caption-\(captionEpoch)-\(final ? "final" : "part").caf")
+        captionLock.lock()
+        do {
+            if FileManager.default.fileExists(atPath: snapshot.path) {
+                try FileManager.default.removeItem(at: snapshot)
+            }
+            try FileManager.default.copyItem(at: source, to: snapshot)
+        } catch {
+            captionLock.unlock()
+            if final {
+                lastError = "자막 녹음 파일을 만들지 못했습니다."
+            }
+            return
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
+        captionLock.unlock()
+
+        // 녹음이 막 시작돼 파일이 너무 짧으면 이번 중간 인식은 건너뛴다.
+        let size = (try? FileManager.default.attributesOfItem(atPath: snapshot.path)[.size] as? NSNumber)?.intValue ?? 0
+        if size < 2048 {
+            try? FileManager.default.removeItem(at: snapshot)
+            return
+        }
+
+        captionBusy = true
+        let epoch = captionEpoch
+        let onDevice = recognizer.supportsOnDeviceRecognition && !captionUsedServer
+        captionTask?.cancel()
+        let request = SFSpeechURLRecognitionRequest(url: snapshot)
+        request.shouldReportPartialResults = false
+        request.requiresOnDeviceRecognition = onDevice
+        captionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if epoch == self.captionEpoch {
+                    self.captionBusy = false
+                }
+                try? FileManager.default.removeItem(at: snapshot)
+                guard epoch == self.captionEpoch else { return }
+                if let result {
+                    let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { return }
+                    if final {
+                        self.interimText = ""
+                        self.onFinal?(text)
+                    } else if self.wantsRunning {
+                        self.interimText = text
+                        self.onInterim?(text)
+                    }
+                    return
+                }
+                // 기기 안 인식이 실패하면 서버 인식으로 한 번 더 시도한다.
+                if error != nil, onDevice, !self.captionUsedServer {
+                    self.captionUsedServer = true
+                    self.captionBusy = false
+                    self.recognizeCaptionFile(final: final)
+                } else if let error, final {
+                    self.lastError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func stopCaptureOnly() {
+        captionTimer?.invalidate()
+        captionTimer = nil
+        captionTask?.cancel()
+        captionTask = nil
+        captionBusy = false
+        recorder?.stop()
+        recorder = nil
+        isRunning = false
     }
 }

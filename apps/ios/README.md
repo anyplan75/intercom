@@ -30,14 +30,14 @@ Xcode가 프로젝트를 열면 자동으로 해석합니다.
 - `NSCameraUsageDescription` — QR 스캔
 - `NSSpeechRecognitionUsageDescription` — 음성 자막
 - `UIBackgroundModes` = `audio` — 백그라운드 오디오
-- 호스트는 앱을 켜면 총괄로 시작. 참가자는 비밀번호·QR·`?k=` 링크. 방 번호는 화면에 없음.
+- 앱을 다시 켜도 이전 선택을 기억하지 않음. 아이폰은 게스트로만 입장. 아이패드·맥은 총괄 또는 게스트를 고름. 게스트는 비밀번호·QR·`?k=` 링크. 방 번호는 화면에 없음.
 
 ## 실행 전 준비
 
 1. 맥미니에서 시그널링 서버 실행: `cd /Users/anyplan/Dev/intercom && npm run dev:server`
 2. Xcode 타깃 Signing & Capabilities에서 Team 선택
-3. 서버 URL은 UI에 기본 노출하지 않습니다. Debug는 `127.0.0.1:3100`, 배포는 `config/Team.xcconfig`의 `INTERCOM_SIGNALING_URL`. 필요할 때만 입장 화면 「고급 설정」
-4. 실기기 LAN 테스트는 고급 설정에 `http://<맥미니-IP>:3100` (평소엔 빌드 설정 권장)
+3. 연결 주소는 시작 화면과 입장 화면에 나오지 않습니다. Debug는 로컬 개발 주소, 배포는 `config/Team.xcconfig`의 `INTERCOM_SIGNALING_URL`만 씁니다. 주소 값은 문서에 적지 않습니다.
+4. 실기기 LAN 테스트도 화면 입력이 아니라 빌드 설정으로 맞춥니다.
 
 ## 빌드 (CLI)
 
@@ -62,6 +62,7 @@ xcodebuild -scheme Intercom -destination 'generic/platform=iOS Simulator' -confi
 - `Services/SpeechRecognizerManager.swift` — ko-KR, 텍스트 폴백
 - `Services/SignalingClient.swift` / `IntercomController.swift` — 소켓·세션
 - `Views/` — 다크 UI, 채널, ALL-CALL, 탈리, 참가자, QR, PTT
+- 아이폰: `RoomView` 세로 한 손 UI. 채널별 상용구는 `PhoneMacroStore`(기기 로컬). 맥 Catalyst 화면과 파일을 섞지 않음
 
 ## QR
 
