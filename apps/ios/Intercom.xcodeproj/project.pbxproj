@@ -10,6 +10,7 @@
 		0E304E7D6320CCC5F39F4851 /* IntercomModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */; };
 		0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0960AFA3A89CA65FD2A40C69 /* RoomView.swift */; };
 		1983C46B0EF625835040A973 /* IntercomController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33BD349A2418AAC85EF2441E /* IntercomController.swift */; };
+		45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */; };
 		493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00C47941C4BF8FFD9A89901 /* PeerIdStore.swift */; };
 		51FFD4BA97C92B8EAEFC179D /* InviteLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 658B3D37DA26AA344B44C4FD /* InviteLink.swift */; };
 		65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */; };
@@ -44,6 +45,7 @@
 		91FDDE9E624C31A3DE789E2B /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomTheme.swift; sourceTree = "<group>"; };
 		9EFA974564721D327E4FE911 /* SignalingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalingClient.swift; sourceTree = "<group>"; };
+		A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConsoleView.swift; sourceTree = "<group>"; };
 		B26967FD02FB4032AAB1CE3A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		DA2C260085AF884F468B8B57 /* Team.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Team.xcconfig; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 				91FDDE9E624C31A3DE789E2B /* Components.swift */,
 				1823CCAFA4C0AD65F233608E /* ContentView.swift */,
 				6014CB8774C112CEA4E93983 /* JoinView.swift */,
+				A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */,
 				8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */,
 				0960AFA3A89CA65FD2A40C69 /* RoomView.swift */,
 				FCF7A985011B57F91435B832 /* StageMonitorView.swift */,
@@ -242,6 +245,7 @@
 				9E70EF0E999658091B12E36C /* IntercomTheme.swift in Sources */,
 				51FFD4BA97C92B8EAEFC179D /* InviteLink.swift in Sources */,
 				7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */,
+				45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */,
 				B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */,
 				493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */,
 				65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */,
@@ -291,7 +295,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -379,7 +383,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;

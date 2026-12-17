@@ -7,7 +7,11 @@ struct ContentView: View {
         ZStack {
             IntercomTheme.bg.ignoresSafeArea()
             if controller.joined {
+                #if targetEnvironment(macCatalyst)
+                MacConsoleView()
+                #else
                 RoomView()
+                #endif
             } else {
                 JoinView()
             }
