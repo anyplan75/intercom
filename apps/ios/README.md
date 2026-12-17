@@ -62,6 +62,7 @@ xcodebuild -scheme Intercom -destination 'generic/platform=iOS Simulator' -confi
 - `Services/SpeechRecognizerManager.swift` — ko-KR, 텍스트 폴백
 - `Services/SignalingClient.swift` / `IntercomController.swift` — 소켓·세션
 - `Views/` — 다크 UI, 채널, ALL-CALL, 탈리, 참가자, QR, PTT
+- 아이폰: `RoomView` 세로 한 손 UI. 채널별 상용구는 `PhoneMacroStore`(기기 로컬). 맥 Catalyst 화면과 파일을 섞지 않음
 
 ## QR
 

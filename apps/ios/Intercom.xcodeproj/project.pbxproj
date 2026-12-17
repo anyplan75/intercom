@@ -19,6 +19,7 @@
 		89ECDC26BF0095293480FB25 /* IntercomApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075777FB60162D2FBBEE5124 /* IntercomApp.swift */; };
 		9E5714F8C23B78E8FDCA1485 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B26967FD02FB4032AAB1CE3A /* Assets.xcassets */; };
 		9E70EF0E999658091B12E36C /* IntercomTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */; };
+		A72429926F8D5C7613BE925D /* PhoneMacroStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44B048BF7FFD40D03F4CB11 /* PhoneMacroStore.swift */; };
 		B40120F1AA64B7E271E7B8A6 /* WebRTCManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */; };
 		B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */; };
 		B964DC7642206ADBEA1C0F20 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91FDDE9E624C31A3DE789E2B /* Components.swift */; };
@@ -49,6 +50,7 @@
 		DA2C260085AF884F468B8B57 /* Team.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Team.xcconfig; sourceTree = "<group>"; };
 		DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomModels.swift; sourceTree = "<group>"; };
 		E00C47941C4BF8FFD9A89901 /* PeerIdStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerIdStore.swift; sourceTree = "<group>"; };
+		F44B048BF7FFD40D03F4CB11 /* PhoneMacroStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneMacroStore.swift; sourceTree = "<group>"; };
 		FCF7A985011B57F91435B832 /* StageMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageMonitorView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -150,6 +152,7 @@
 			isa = PBXGroup;
 			children = (
 				658B3D37DA26AA344B44C4FD /* InviteLink.swift */,
+				F44B048BF7FFD40D03F4CB11 /* PhoneMacroStore.swift */,
 				5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */,
 			);
 			path = Utilities;
@@ -244,6 +247,7 @@
 				7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */,
 				B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */,
 				493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */,
+				A72429926F8D5C7613BE925D /* PhoneMacroStore.swift in Sources */,
 				65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */,
 				0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */,
 				7953F939A109F19AED95646A /* SignalingClient.swift in Sources */,
@@ -291,7 +295,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -379,7 +383,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
