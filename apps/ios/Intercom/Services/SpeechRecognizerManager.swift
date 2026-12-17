@@ -69,10 +69,13 @@ final class SpeechRecognizerManager: ObservableObject {
         self.request = request
 
         let input = audioEngine.inputNode
-        let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
+        // 포맷을 직접 넘기면 입출력 장치가 바뀐 뒤 하드웨어와 달라져 앱이 종료된다.
+        // nil이면 지금 버스 포맷을 그대로 쓴다.
+        // 탭 버퍼는 콜백이 끝나면 다시 쓰일 수 있어 복사해서 넘긴다.
+        let liveRequest = request
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
+            liveRequest.append(Self.copyBuffer(buffer) ?? buffer)
         }
 
         do {
@@ -125,9 +128,21 @@ final class SpeechRecognizerManager: ObservableObject {
 
     func stop() {
         wantsRunning = false
-        stopEngineOnly()
+        // 바로 cancel 하면 확정 결과가 오기 전에 중간 글자가 사라진다.
+        // 오디오만 끝내고 짧게 기다린 뒤 인식 작업을 정리한다.
+        request?.endAudio()
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        audioEngine.inputNode.removeTap(onBus: 0)
         isRunning = false
-        interimText = ""
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in
+            guard let self, !self.wantsRunning else { return }
+            self.task?.cancel()
+            self.task = nil
+            self.request = nil
+            self.interimText = ""
+        }
     }
 
     private func restartSoon() {
@@ -136,6 +151,29 @@ final class SpeechRecognizerManager: ObservableObject {
             guard let self, self.wantsRunning else { return }
             self.start()
         }
+    }
+
+    private static func copyBuffer(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return nil }
+        copy.frameLength = buffer.frameLength
+        let channels = Int(buffer.format.channelCount)
+        let frames = Int(buffer.frameLength)
+        let interleaved = buffer.format.isInterleaved
+        let sampleCount = interleaved ? frames * max(channels, 1) : frames
+        let channelLoops = interleaved ? 1 : max(channels, 1)
+        if let src = buffer.floatChannelData, let dst = copy.floatChannelData {
+            for ch in 0..<channelLoops {
+                dst[ch].update(from: src[ch], count: sampleCount)
+            }
+            return copy
+        }
+        if let src = buffer.int16ChannelData, let dst = copy.int16ChannelData {
+            for ch in 0..<channelLoops {
+                dst[ch].update(from: src[ch], count: sampleCount)
+            }
+            return copy
+        }
+        return nil
     }
 
     private func stopEngineOnly() {
