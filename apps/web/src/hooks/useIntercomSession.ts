@@ -70,8 +70,10 @@ export interface JoinFormValues {
    * join: 입장자가 초대 비밀번호 또는 상황실 링크로 티켓(POST /join-token)
    */
   entryMode?: "host" | "join";
-  /** 초대자/입장자가 입력한 방 초대 비밀번호 */
+  /** 초대자/입장자가 입력한 방 초대 비밀번호. QR·문자 링크가 있으면 씀 */
   inviteSecret?: string;
+  phone?: string;
+  password?: string;
   /** 관리자 발급 상황실 링크 토큰 (?ops=) */
   opsToken?: string;
   role: IntercomRole;
@@ -427,8 +429,13 @@ export function useIntercomSession(): UseIntercomSessionResult {
         const opsToken = values.opsToken?.trim();
         const mode = values.entryMode === "host" ? "host" : "join";
         const secretIn = values.inviteSecret?.trim() || "";
-        if (!opsToken && mode !== "host" && secretIn.length < 4) {
-          throw new Error("초대 비밀번호를 입력하세요 (4자 이상)");
+        const loginName = values.nickname.trim();
+        const loginPhone = values.phone?.trim() || "";
+        const loginPassword = values.password?.trim() || "";
+        if (!opsToken && mode !== "host") {
+          if (!loginName || loginPhone.replace(/\D/g, "").length < 10 || loginPassword.length < 4) {
+            throw new Error("이름·전화번호·비밀번호를 입력하세요");
+          }
         }
         const tokenUrl = opsToken
           ? joinTokenUrl(values.serverUrl, roomIdNorm)
@@ -436,19 +443,25 @@ export function useIntercomSession(): UseIntercomSessionResult {
             ? roomIdNorm
               ? hostRoomUrl(values.serverUrl, roomIdNorm)
               : hostSessionUrl(values.serverUrl)
-            : roomIdNorm
-              ? joinTokenUrl(values.serverUrl, roomIdNorm)
-              : joinTokenBySecretUrl(values.serverUrl);
+            : joinTokenBySecretUrl(values.serverUrl);
         const tokenRes = await fetch(tokenUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
             opsToken
               ? { opsToken }
-              : {
-                  inviteSecret: secretIn || undefined,
-                  roomId: roomIdNorm || undefined,
-                },
+              : mode === "host"
+                ? {
+                    inviteSecret: secretIn || undefined,
+                    roomId: roomIdNorm || undefined,
+                  }
+                : {
+                    name: loginName,
+                    phone: loginPhone,
+                    password: loginPassword,
+                    inviteSecret: secretIn || undefined,
+                    roomId: roomIdNorm || undefined,
+                  },
           ),
           signal: AbortSignal.timeout(12000),
         });
@@ -468,7 +481,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
           setOverlapRooms(rooms);
           throw new Error(
             ("message" in tokenBody && tokenBody.message) ||
-              "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+              "비밀번호와 전화번호가 여러 방에 해당합니다. 목록에서 고르세요",
           );
         }
         if (!tokenRes.ok || !("token" in tokenBody) || !tokenBody.token) {
@@ -478,11 +491,15 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 ? "상황실 링크로 입장하지 못했습니다 (링크·만료를 확인하세요)"
                 : mode === "host"
                   ? "세션을 시작하지 못했습니다"
-                  : "입장 티켓을 받지 못했습니다 (초대 비밀번호를 확인하세요)"),
+                  : "입장 티켓을 받지 못했습니다 (이름·전화번호·비밀번호를 확인하세요)"),
           );
         }
         joinTokenRef.current = tokenBody.token;
-        loginTokenRef.current = values.loginToken?.trim() || "";
+        loginTokenRef.current =
+          values.loginToken?.trim() ||
+          ("loginToken" in tokenBody && tokenBody.loginToken
+            ? String(tokenBody.loginToken)
+            : "");
         setLoginToken(loginTokenRef.current);
         setJoinToken(tokenBody.token);
         setServerUrl(values.serverUrl.trim().replace(/\/$/, ""));
@@ -649,10 +666,18 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 body: JSON.stringify(
                   ops
                     ? { opsToken: ops }
-                    : {
-                        inviteSecret: v.inviteSecret || undefined,
-                        roomId: v.roomId.trim() || undefined,
-                      },
+                    : mode === "host"
+                      ? {
+                          inviteSecret: v.inviteSecret || undefined,
+                          roomId: v.roomId.trim() || undefined,
+                        }
+                      : {
+                          name: v.nickname.trim(),
+                          phone: v.phone?.trim() || "",
+                          password: v.password?.trim() || "",
+                          inviteSecret: v.inviteSecret || undefined,
+                          roomId: v.roomId.trim() || undefined,
+                        },
                 ),
                 signal: AbortSignal.timeout(12000),
               });

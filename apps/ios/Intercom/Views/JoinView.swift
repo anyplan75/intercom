@@ -47,7 +47,7 @@ struct JoinView: View {
                     Text(screen == .host
                          ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
                          : screen == .join
-                         ? "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
+                         ? "게스트로 입장합니다. 이름·전화번호·비밀번호를 입력합니다."
                          : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
@@ -70,11 +70,6 @@ struct JoinView: View {
                             .font(.caption)
                             .foregroundStyle(IntercomTheme.muted)
                     } else if screen == .join {
-                        SecureField("초대 비밀번호", text: $inviteSecret)
-                            .textFieldStyle(.plain)
-                            .padding(12)
-                            .background(IntercomTheme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         Button(showScanner ? "QR 스캔 닫기" : "QR 찍기") {
                             showScanner.toggle()
                         }
@@ -149,7 +144,7 @@ struct JoinView: View {
 
                     if !controller.overlapRoomIds.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.")
+                            Text("비밀번호와 전화번호가 여러 방에 해당합니다. 들어갈 방을 고르세요.")
                                 .font(.caption)
                                 .foregroundStyle(IntercomTheme.muted)
                             ForEach(controller.overlapRoomIds, id: \.self) { roomId in
@@ -207,7 +202,7 @@ struct JoinView: View {
             && (digits.count == 10 || digits.count == 11)
             && password.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
         if screen == .host { return Self.canChooseLead && loginOk }
-        return loginOk && inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
+        return loginOk
     }
 
     private func submit(roomId: String = "") async {
