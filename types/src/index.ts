@@ -1000,7 +1000,7 @@ export interface RoomJoinPayload {
   channel: ChannelId;
   /** POST /api/rooms/:roomId/join-token 으로 받은 짧은 입장 티켓 (필수) */
   joinToken: string;
-  /** POST /api/login 토큰. 스마트인터컴 앱은 필수. 다른 프로젝트의 초대 입장만 예전 방식 유지 */
+  /** POST /api/login 토큰. 스마트인터컴 앱과 NDI Camera·Control은 보냄. 다른 프로젝트의 초대 입장만 예전 방식 유지 */
   loginToken?: string;
   /** 클라이언트가 유지하는 안정 peerId (재연결용). 없으면 서버가 발급 */
   peerId?: string;
@@ -1027,6 +1027,14 @@ export interface JoinTokenResponse {
 export interface JoinTokenOverlapResponse {
   ok: false;
   code: "invite_overlap";
+  message: string;
+  rooms: Array<{ roomId: string }>;
+}
+
+/** 로그인 입장인데 열린 방이 여러 개일 때 409 응답 */
+export interface LoginJoinOverlapResponse {
+  ok: false;
+  code: "login_overlap";
   message: string;
   rooms: Array<{ roomId: string }>;
 }

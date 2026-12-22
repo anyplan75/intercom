@@ -89,6 +89,12 @@ export function roomInviteExists(roomId: string): boolean {
   return getRecord(roomId) !== null;
 }
 
+/** 지금 초대 비밀번호가 정해진 방 번호. 로그인 입장에서 방을 고를 때 씀 */
+export function listHostedRoomIds(): string[] {
+  loadAllInvites();
+  return [...memory.keys()].sort();
+}
+
 /** 디스크에 있는 방 초대를 메모리로 올림 — 비밀번호만으로 방을 찾을 때 씀 */
 function loadAllInvites(): void {
   ensureDir();

@@ -26,6 +26,7 @@ import { roomInviteExists } from "./roomInvites";
 import { rooms } from "./rooms";
 import { normalizeRole } from "@intercom/types";
 import { loginOrRegister, verifyLoginToken } from "./accounts";
+import { tryMintJoinTokenByLogin } from "./loginJoin";
 import {
   listRoster,
   removeRosterMember,
@@ -316,6 +317,30 @@ export function createHttpApp() {
       created: result.created,
       roomId: result.roomId,
       inviteSecret: result.inviteSecret,
+    });
+  });
+
+  /**
+   * 로그인 입장: 이름·전화번호·비밀번호로 받은 loginToken으로 티켓.
+   * 초대 비밀번호는 필요 없음. 공식 게스트 초대 입장(/api/join-token)은 그대로.
+   */
+  app.post("/api/login-join", (req, res) => {
+    const body = (req.body || {}) as { loginToken?: string; roomId?: string };
+    const result = tryMintJoinTokenByLogin(body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+        rooms: result.rooms,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      roomId: result.roomId,
     });
   });
 
