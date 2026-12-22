@@ -150,13 +150,14 @@ export function createHttpApp() {
 
   /** 입장자: 방 번호 없이 초대 비밀번호만 */
   app.post("/api/join-token", (req, res) => {
-    const body = (req.body || {}) as { inviteSecret?: string };
+    const body = (req.body || {}) as { inviteSecret?: string; roomId?: string };
     const result = tryMintJoinTokenBySecret(body);
     if (!result.ok) {
       res.status(result.status).json({
         ok: false,
         code: result.code,
         message: result.message,
+        rooms: result.rooms,
       });
       return;
     }

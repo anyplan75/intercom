@@ -139,8 +139,26 @@ struct JoinView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
+                    if !controller.overlapRoomIds.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.")
+                                .font(.caption)
+                                .foregroundStyle(IntercomTheme.muted)
+                            ForEach(controller.overlapRoomIds, id: \.self) { roomId in
+                                Button(roomId) {
+                                    Task { await submit(roomId: roomId) }
+                                }
+                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(IntercomTheme.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                    }
+
                     Button {
-                        Task { await submit() }
+                        Task { await submit(roomId: "") }
                     } label: {
                         Text(controller.joining
                              ? (screen == .host ? "총괄 세션 시작 중…" : "입장 중…")
@@ -181,7 +199,7 @@ struct JoinView: View {
             && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func submit() async {
+    private func submit(roomId: String = "") async {
         let url = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if screen == .host, Self.canChooseLead {
@@ -202,7 +220,7 @@ struct JoinView: View {
         await controller.join(
             JoinFormValues(
                 serverURL: url,
-                roomId: "",
+                roomId: roomId,
                 nickname: nickname,
                 entryMode: .join,
                 inviteSecret: inviteSecret,

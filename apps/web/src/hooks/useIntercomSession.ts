@@ -13,6 +13,7 @@ import {
   type IceConfigResponse,
   type IntercomRole,
   type HostRoomResponse,
+  type JoinTokenOverlapResponse,
   type JoinTokenResponse,
   type MacroBroadcast,
   type MacroId,
@@ -117,6 +118,8 @@ export interface UseIntercomSessionResult {
   /** 호스트가 받은 초대 비밀번호(QR·문자). 참가자는 입력값 */
   inviteSecret: string;
   isHostSession: boolean;
+  /** 같은 비밀번호 방이 여러 개일 때 고를 방 번호 */
+  overlapRooms: string[];
   setChannel: (channel: ChannelId) => void;
   setTally: (targetPeerId: string, tally: TallyState) => void;
   startAllCall: () => void;
@@ -167,6 +170,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [macros, setMacros] = useState<MacroItem[]>([]);
   const [inviteSecret, setInviteSecret] = useState("");
   const [isHostSession, setIsHostSession] = useState(false);
+  const [overlapRooms, setOverlapRooms] = useState<string[]>([]);
 
   const socketRef = useRef<Socket | null>(null);
   const joinTokenRef = useRef<string | null>(null);
@@ -385,6 +389,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     async (values: JoinFormValues) => {
       setJoining(true);
       setError(null);
+      setOverlapRooms([]);
       joinValuesRef.current = values;
       try {
         await unlockAudioContext();
@@ -417,14 +422,32 @@ export function useIntercomSession(): UseIntercomSessionResult {
           body: JSON.stringify(
             opsToken
               ? { opsToken }
-              : { inviteSecret: secretIn || undefined },
+              : {
+                  inviteSecret: secretIn || undefined,
+                  roomId: roomIdNorm || undefined,
+                },
           ),
           signal: AbortSignal.timeout(12000),
         });
         const tokenBody = (await tokenRes.json().catch(() => ({}))) as
           | JoinTokenResponse
           | HostRoomResponse
-          | { ok?: false; message?: string };
+          | JoinTokenOverlapResponse
+          | { ok?: false; message?: string; code?: string; rooms?: Array<{ roomId?: string }> };
+        if (
+          tokenRes.status === 409 &&
+          "code" in tokenBody &&
+          tokenBody.code === "invite_overlap"
+        ) {
+          const rooms = (tokenBody.rooms || [])
+            .map((r) => String(r.roomId || "").trim().toUpperCase())
+            .filter(Boolean);
+          setOverlapRooms(rooms);
+          throw new Error(
+            ("message" in tokenBody && tokenBody.message) ||
+              "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+          );
+        }
         if (!tokenRes.ok || !("token" in tokenBody) || !tokenBody.token) {
           throw new Error(
             ("message" in tokenBody && tokenBody.message) ||
@@ -597,7 +620,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 body: JSON.stringify(
                   ops
                     ? { opsToken: ops }
-                    : { inviteSecret: v.inviteSecret || undefined },
+                    : {
+                        inviteSecret: v.inviteSecret || undefined,
+                        roomId: v.roomId.trim() || undefined,
+                      },
                 ),
                 signal: AbortSignal.timeout(12000),
               });
@@ -1059,6 +1085,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     leave,
     inviteSecret,
     isHostSession,
+    overlapRooms,
     setChannel,
     setTally,
     startAllCall,

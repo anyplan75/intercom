@@ -70,6 +70,9 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _overlapRooms = MutableStateFlow<List<String>>(emptyList())
+    val overlapRooms: StateFlow<List<String>> = _overlapRooms.asStateFlow()
+
     private val _self = MutableStateFlow<RoomParticipant?>(null)
     val self: StateFlow<RoomParticipant?> = _self.asStateFlow()
 
@@ -179,6 +182,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _joining.value = true
             _error.value = null
+            _overlapRooms.value = emptyList()
             joinValues = values
             try {
                 audio.configureForIntercom()
@@ -222,6 +226,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 syncTransmit() // 송신 중일 때만 STT 시작
                 _joined.value = true
                 startNetworkWatch()
+            } catch (e: InviteOverlapException) {
+                _overlapRooms.value = e.rooms
+                _error.value = e.message
+                leave()
             } catch (e: Exception) {
                 _error.value = e.message ?: "입장 실패"
                 leave()
@@ -563,11 +571,27 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         val url = if (entryMode == EntryMode.HOST) "$base/api/host" else "$base/api/join-token"
         val payload = JSONObject()
         if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
+        val picked = roomId.trim().uppercase()
+        if (entryMode != EntryMode.HOST && picked.isNotEmpty()) payload.put("roomId", picked)
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
         http.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (resp.code == 409 && obj?.optString("code") == "invite_overlap") {
+                val rooms = mutableListOf<String>()
+                val arr = obj.optJSONArray("rooms")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optJSONObject(i)?.optString("roomId").orEmpty().trim().uppercase()
+                        if (id.isNotEmpty()) rooms.add(id)
+                    }
+                }
+                throw InviteOverlapException(
+                    obj.optString("message").ifBlank { "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요" },
+                    rooms
+                )
+            }
             if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
                 error(obj?.optString("message") ?: "초대 비밀번호를 확인하세요")
             }
@@ -647,3 +671,8 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+private class InviteOverlapException(
+    override val message: String,
+    val rooms: List<String>
+) : Exception(message)
