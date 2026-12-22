@@ -3,6 +3,7 @@
  * 입장 티켓(join-token) 발급·검증 — 비밀값은 env에서만 읽음.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { loginOrRegister } from "./accounts";
 import { config } from "./config";
 import { mintOpsLink, verifyOpsLink } from "./opsLinks";
 import {
@@ -106,6 +107,10 @@ export type MintJoinTokenBody = {
   opsToken?: string;
   /** 같은 비밀번호가 여러 방일 때 고른 방 */
   roomId?: string;
+  /** 이름·전화번호·비밀번호 로그인 입장 */
+  name?: string;
+  phone?: string;
+  password?: string;
 };
 
 export type HostRoomBody = {
@@ -203,6 +208,88 @@ export function tryHostSession(body: HostRoomBody):
     created: hosted.created,
     roomId,
     inviteSecret,
+  };
+}
+
+/**
+ * 입장자: 이름·전화번호·비밀번호 조합을 확인한 뒤 방을 찾음.
+ * 비밀번호(또는 QR의 초대 정보)가 방 초대 비밀번호와 같아야 함.
+ * 같은 비밀번호 방이 여러 개면 목록을 주고 고르게 함.
+ */
+export function tryMintJoinTokenByLogin(
+  body: MintJoinTokenBody,
+):
+  | {
+      ok: true;
+      token: string;
+      exp: number;
+      roomId: string;
+      loginToken: string;
+      name: string;
+      phone: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+      rooms?: Array<{ roomId: string }>;
+    } {
+  const login = loginOrRegister({
+    name: body.name,
+    phone: body.phone,
+    password: body.password,
+  });
+  if (!login.ok) {
+    return {
+      ok: false,
+      status: login.status,
+      code: login.code,
+      message: login.message,
+    };
+  }
+
+  const password = (body.password || "").trim();
+  const inviteKey = (body.inviteSecret || "").trim();
+  const matches = inviteKey.length >= 4
+    ? findRoomIdsByInviteSecret(inviteKey)
+    : findRoomIdsByInviteSecret(password);
+  const picked = (body.roomId || "").trim().toUpperCase();
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      status: 401,
+      code: "no_matching_room",
+      message: "이름·전화번호·비밀번호에 맞는 열린 방이 없습니다",
+    };
+  }
+  if (matches.length > 1 && !picked) {
+    return {
+      ok: false,
+      status: 409,
+      code: "invite_overlap",
+      message: "비밀번호와 전화번호가 여러 방에 해당합니다. 목록에서 고르세요",
+      rooms: matches.map((roomId) => ({ roomId })),
+    };
+  }
+  const roomId = picked || matches[0]!;
+  if (!matches.includes(roomId)) {
+    return {
+      ok: false,
+      status: 401,
+      code: "bad_room",
+      message: "고른 방이 이 비밀번호·전화번호와 맞지 않습니다",
+    };
+  }
+  const minted = mintJoinToken(roomId, "invite");
+  return {
+    ok: true,
+    token: minted.token,
+    exp: minted.exp,
+    roomId,
+    loginToken: login.token,
+    name: login.name,
+    phone: login.phone,
   };
 }
 

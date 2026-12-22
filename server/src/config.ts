@@ -52,6 +52,13 @@ function resolveOpsLinkStoreDir(): string {
   return path.resolve(__dirname, "../../data/ops-links");
 }
 
+function resolveAccountStoreDir(): string {
+  if (process.env.ACCOUNT_STORE_DIR?.trim()) {
+    return path.resolve(process.env.ACCOUNT_STORE_DIR.trim());
+  }
+  return path.resolve(__dirname, "../../data/accounts");
+}
+
 function resolveFeatures(): IntercomFeatureFlags {
   const tier = parseContractTier(process.env.INTERCOM_TIER);
   const profile = parseSiteProfile(process.env.INTERCOM_PROFILE);
@@ -168,6 +175,9 @@ export const config = {
   roomInviteStoreDir: resolveRoomInviteStoreDir(),
   /** 상황실(ops) 링크 토큰 저장 폴더 */
   opsLinkStoreDir: resolveOpsLinkStoreDir(),
+  /** 로그인 계정 해시 폴더 */
+  accountStoreDir: resolveAccountStoreDir(),
+  loginTokenTtlSec: Number(process.env.LOGIN_TOKEN_TTL_SECONDS || 43200),
   /** 상황실 링크 TTL(초). 기본 12시간 */
   opsLinkTtlSec: Number(process.env.OPS_LINK_TTL_SECONDS || 43200),
   /**
