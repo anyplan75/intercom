@@ -20,6 +20,8 @@ enum class IntercomRole(val wire: String, val label: String, val colorHex: Long)
     val canControlTally: Boolean get() = this == LEAD
     val isTallyTarget: Boolean get() = this == CREW
     val canSetVoiceAccess: Boolean get() = this == LEAD
+    val canSetTransmitTarget: Boolean get() = this == LEAD || this == MID || this == TEAM
+    val canSetCrossAllow: Boolean get() = this == MID || this == TEAM || this == CREW
 
     companion object {
         /** 일반 입장 피커 — 게스트·상황실(링크 전용) 제외 */
@@ -138,6 +140,7 @@ object ClientEvents {
     const val CAPTION_TEXT = "caption:text"
     const val MACRO_SEND = "macro:send"
     const val TRANSMIT_TARGET_SET = "transmit-target:set"
+    const val CROSS_ALLOW_SET = "cross-allow:set"
     const val VOICE_ACCESS_SET = "voice-access:set"
     const val VOICE_CLIP_ENQUEUE = "voice-clip:enqueue"
     const val VOICE_CLIP_CANCEL = "voice-clip:cancel"
@@ -184,6 +187,7 @@ data class RoomParticipant(
     val peerId: String,
     val socketId: String,
     val nickname: String,
+    val phone: String = "",
     val role: IntercomRole,
     val channel: ChannelId,
     val muted: Boolean,
@@ -192,6 +196,12 @@ data class RoomParticipant(
     val isHost: Boolean,
     /** 총괄 송신 대상: all | lead | mid | team | crew | ops | guest */
     val transmitTarget: String = "all",
+    /** 트리 송신 범위: directors | teams | members */
+    val transmitScope: String = "members",
+    val transmitPeerIds: List<String> = emptyList(),
+    val transmitTeamSlots: List<Int> = emptyList(),
+    val crossAllowPeerIds: List<String> = emptyList(),
+    val transmitCustomized: Boolean = false,
     /** 게스트·상황실 음성 권한. 트리 음성 역할은 항상 voice */
     val voiceAccess: VoiceAccess = VoiceAccess.VOICE,
     /** 가지 경로 (enterprise) */
@@ -226,5 +236,17 @@ data class JoinFormValues(
     /** 초대자·입장자가 입력한 방 초대 비밀번호 */
     val inviteSecret: String = "",
     val role: IntercomRole,
-    val channel: ChannelId
+    val channel: ChannelId,
+    val phone: String = "",
+    val password: String = "",
+    val loginToken: String = ""
+)
+
+data class RosterMember(
+    val id: String,
+    val name: String,
+    val phone: String,
+    val role: IntercomRole,
+    val branchPath: String,
+    val deptSlot: Int
 )

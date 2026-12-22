@@ -545,11 +545,15 @@ export const ROLE_COLORS: Record<IntercomRole, string> = {
 };
 
 /**
- * 총괄 송신 대상
+ * 총괄 송신 대상(소규모·레거시)
  * - all: 전체
  * - lead/mid/team/crew/ops/guest: 해당 역할만
+ * 역할 트리가 켜지면 총괄은 감독/팀, 감독은 팀원 선택을 씀
  */
 export type TransmitTarget = "all" | IntercomRole;
+
+/** 역할 트리 송신 범위 — 총괄: 감독|팀, 감독: 팀원 */
+export type TransmitScope = "directors" | "teams" | "members";
 
 export const TRANSMIT_TARGET_LABELS: Record<TransmitTarget, string> = {
   all: "전체",
@@ -571,7 +575,160 @@ export const TRANSMIT_TARGET_ORDER: readonly TransmitTarget[] = [
 ];
 
 export function canSetTransmitTarget(role: IntercomRole): boolean {
-  return role === "lead";
+  return role === "lead" || role === "mid" || role === "team";
+}
+
+/** 타 팀 상호 허용 — 감독·팀장·팀원 */
+export function canSetCrossAllow(role: IntercomRole): boolean {
+  return role === "mid" || role === "team" || role === "crew";
+}
+
+export function defaultTransmitScope(role: IntercomRole): TransmitScope {
+  if (role === "lead") return "directors";
+  return "members";
+}
+
+export function normalizeTransmitScope(
+  raw: string | undefined | null,
+): TransmitScope | null {
+  if (raw === "directors" || raw === "teams" || raw === "members") return raw;
+  return null;
+}
+
+export function normalizePeerIdList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+export function normalizeTeamSlots(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const item of raw) {
+    const n = typeof item === "number" ? item : Number(item);
+    if (!Number.isInteger(n) || n < 1 || n > 4 || seen.has(n)) continue;
+    seen.add(n);
+    out.push(n);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function sameMidSlot(a: string, b: string): boolean {
+  const sa = branchMidSlot(a);
+  const sb = branchMidSlot(b);
+  return sa != null && sa === sb;
+}
+
+function isDeptLeadRole(role: IntercomRole): boolean {
+  return role === "mid" || role === "team";
+}
+
+function isTeamMemberRole(role: IntercomRole): boolean {
+  return role === "crew" || role === "team";
+}
+
+export function mutuallyCrossAllowed(
+  a: Pick<RoomParticipant, "peerId" | "crossAllowPeerIds">,
+  b: Pick<RoomParticipant, "peerId" | "crossAllowPeerIds">,
+): boolean {
+  const aList = a.crossAllowPeerIds || [];
+  const bList = b.crossAllowPeerIds || [];
+  return aList.includes(b.peerId) && bList.includes(a.peerId);
+}
+
+/**
+ * 역할 트리에서 발신 메시지가 수신자에게 가는지.
+ * 총괄→선택 감독 또는 선택 팀. 감독→선택 팀원. 타 팀원은 서로 허용.
+ * 팀원은 자기 감독·같은 팀·총괄에게 보고. 올콜은 전원.
+ * roleTree가 꺼져 있으면 기존 총괄 역할 대상만 적용.
+ */
+export function senderCanDeliver(
+  sender: Pick<
+    RoomParticipant,
+    | "peerId"
+    | "role"
+    | "branchPath"
+    | "transmitTarget"
+    | "transmitScope"
+    | "transmitPeerIds"
+    | "transmitTeamSlots"
+    | "crossAllowPeerIds"
+  >,
+  receiver: Pick<
+    RoomParticipant,
+    "peerId" | "role" | "branchPath" | "crossAllowPeerIds"
+  >,
+  roleTreeEnabled: boolean,
+  allCallActive: boolean,
+): boolean {
+  if (sender.peerId === receiver.peerId) return false;
+  if (allCallActive) return true;
+  if (isOpsRole(receiver.role) || isOpsRole(sender.role)) return false;
+  if (!roleTreeEnabled) {
+    return matchesTransmitTarget(sender, receiver.role, false);
+  }
+
+  if (receiver.role === "lead" && isTreeVoiceRole(sender.role)) return true;
+
+  if (sender.role === "lead") {
+    const scope = sender.transmitScope || "directors";
+    if (scope === "teams") {
+      const slot = branchMidSlot(receiver.branchPath || "");
+      const slots = sender.transmitTeamSlots || [];
+      return (
+        slot != null &&
+        slots.includes(slot) &&
+        (receiver.role === "mid" ||
+          receiver.role === "team" ||
+          receiver.role === "crew")
+      );
+    }
+    const ids = sender.transmitPeerIds || [];
+    return receiver.role === "mid" && ids.includes(receiver.peerId);
+  }
+
+  if (isDeptLeadRole(sender.role)) {
+    if (
+      isTeamMemberRole(receiver.role) &&
+      sameMidSlot(sender.branchPath || "", receiver.branchPath || "")
+    ) {
+      return (sender.transmitPeerIds || []).includes(receiver.peerId);
+    }
+    if (
+      isTeamMemberRole(receiver.role) &&
+      !sameMidSlot(sender.branchPath || "", receiver.branchPath || "")
+    ) {
+      return mutuallyCrossAllowed(sender, receiver);
+    }
+    return false;
+  }
+
+  if (sender.role === "crew") {
+    if (
+      sameMidSlot(sender.branchPath || "", receiver.branchPath || "") &&
+      (isDeptLeadRole(receiver.role) || receiver.role === "crew")
+    ) {
+      return true;
+    }
+    if (
+      isDeptLeadRole(receiver.role) &&
+      !sameMidSlot(sender.branchPath || "", receiver.branchPath || "")
+    ) {
+      return mutuallyCrossAllowed(sender, receiver);
+    }
+    return false;
+  }
+
+  return false;
 }
 
 /** 게스트 음성권한 설정 — 총괄만 */
@@ -710,6 +867,8 @@ export interface RoomParticipant {
   peerId: string;
   socketId: string;
   nickname: string;
+  /** 서버 내부용. 다른 참가자에게는 빈 문자열로 보냄 */
+  phone: string;
   role: IntercomRole;
   channel: ChannelId;
   muted: boolean;
@@ -718,10 +877,20 @@ export interface RoomParticipant {
   /** 이 피어가 룸 호스트(첫 입장 또는 총괄 우선)이면 true */
   isHost: boolean;
   /**
-   * 총괄 송신 대상 (기본 all).
-   * 총괄이 아니면 보통 all이며 라우팅에 쓰이지 않음.
+   * 총괄 송신 대상 (기본 all). 소규모·레거시.
+   * 역할 트리가 켜지면 transmitScope·선택 목록을 씀.
    */
   transmitTarget: TransmitTarget;
+  /** 트리 송신 범위. 총괄 directors|teams, 감독 members */
+  transmitScope: TransmitScope;
+  /** 총괄이 고른 감독 peerId, 또는 감독이 고른 팀원 peerId */
+  transmitPeerIds: string[];
+  /** 총괄이 고른 팀 슬롯(1~4) */
+  transmitTeamSlots: number[];
+  /** 타 팀 소통과 서로 허용한 peerId */
+  crossAllowPeerIds: string[];
+  /** 송신 대상을 직접 바꿨으면 true. 새 입장 자동 선택은 이때 멈춤 */
+  transmitCustomized: boolean;
   /**
    * 음성 권한. 트리 음성 역할은 항상 voice.
    * 게스트·상황실 기본 caption. 총괄이 voice로 올리면 음성+자막.
@@ -781,6 +950,8 @@ export const ClientEvents = {
   captionText: "caption:text",
   macroSend: "macro:send",
   transmitTargetSet: "transmit-target:set",
+  /** 타 팀 상호 허용 */
+  crossAllowSet: "cross-allow:set",
   /** 게스트 음성권한(총괄) */
   voiceAccessSet: "voice-access:set",
   /** 로컬 녹음 클립 큐 등록 */
@@ -798,6 +969,30 @@ export const ClientEvents = {
 export type ServerEventName = (typeof ServerEvents)[keyof typeof ServerEvents];
 export type ClientEventName = (typeof ClientEvents)[keyof typeof ClientEvents];
 
+/** POST /api/login 응답 — 비밀번호는 돌려주지 않음 */
+export interface LoginResponse {
+  ok: true;
+  token: string;
+  exp: number;
+  name: string;
+  phone: string;
+  created: boolean;
+}
+
+export interface RosterMemberPublic {
+  id: string;
+  name: string;
+  phone: string;
+  role: IntercomRole;
+  branchPath: string;
+  deptSlot: number;
+}
+
+export interface RosterListResponse {
+  ok: true;
+  members: RosterMemberPublic[];
+}
+
 export interface RoomJoinPayload {
   roomId: string;
   nickname: string;
@@ -805,6 +1000,8 @@ export interface RoomJoinPayload {
   channel: ChannelId;
   /** POST /api/rooms/:roomId/join-token 으로 받은 짧은 입장 티켓 (필수) */
   joinToken: string;
+  /** POST /api/login 토큰. 스마트인터컴 앱은 필수. 다른 프로젝트의 초대 입장만 예전 방식 유지 */
+  loginToken?: string;
   /** 클라이언트가 유지하는 안정 peerId (재연결용). 없으면 서버가 발급 */
   peerId?: string;
   /**
@@ -907,7 +1104,17 @@ export interface MacroSendPayload {
 }
 
 export interface TransmitTargetSetPayload {
-  target: TransmitTarget;
+  /** 소규모·레거시 역할 대상 */
+  target?: TransmitTarget;
+  /** 트리: 총괄 directors|teams, 감독 members */
+  scope?: TransmitScope;
+  peerIds?: string[];
+  teamSlots?: number[];
+}
+
+export interface CrossAllowSetPayload {
+  targetPeerId: string;
+  allow: boolean;
 }
 
 export interface VoiceAccessSetPayload {

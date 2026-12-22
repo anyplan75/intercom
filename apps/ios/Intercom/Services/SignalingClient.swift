@@ -190,10 +190,11 @@ final class SignalingClient: ObservableObject {
         role: IntercomRole,
         channel: ChannelId,
         peerId: String,
-        joinToken: String
+        joinToken: String,
+        loginToken: String = ""
     ) async throws -> (RoomParticipant, RoomState) {
         guard let socket else { throw SignalingError.notConnected }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "roomId": roomId,
             "nickname": nickname,
             "role": role.rawValue,
@@ -201,6 +202,9 @@ final class SignalingClient: ObservableObject {
             "peerId": peerId,
             "joinToken": joinToken
         ]
+        if !loginToken.isEmpty {
+            payload["loginToken"] = loginToken
+        }
         return try await withCheckedThrowingContinuation { cont in
             socket.emitWithAck(ClientEvents.roomJoin, payload).timingOut(after: 12) { data in
                 guard let dict = data.first as? [String: Any] else {
@@ -248,6 +252,24 @@ final class SignalingClient: ObservableObject {
 
     func startAllCall() { socket?.emit(ClientEvents.allCallStart) }
     func stopAllCall() { socket?.emit(ClientEvents.allCallStop) }
+
+    func setTransmitTarget(_ target: String) {
+        socket?.emit(ClientEvents.transmitTargetSet, ["target": target])
+    }
+
+    func setTransmitScope(scope: String, peerIds: [String]? = nil, teamSlots: [Int]? = nil) {
+        var payload: [String: Any] = ["scope": scope]
+        if let peerIds { payload["peerIds"] = peerIds }
+        if let teamSlots { payload["teamSlots"] = teamSlots }
+        socket?.emit(ClientEvents.transmitTargetSet, payload)
+    }
+
+    func setCrossAllow(targetPeerId: String, allow: Bool) {
+        socket?.emit(ClientEvents.crossAllowSet, [
+            "targetPeerId": targetPeerId,
+            "allow": allow
+        ])
+    }
 
     func sendCaption(text: String, interim: Bool) {
         socket?.emit(ClientEvents.captionText, ["text": text, "interim": interim])

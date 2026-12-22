@@ -62,6 +62,10 @@ fun JoinScreen(controller: IntercomController) {
 
     var serverUrl by remember { mutableStateOf(defaultSignalingUrl()) }
     var nickname by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val phoneDigits = phone.filter { it.isDigit() }
+    val loginReady = nickname.isNotBlank() && (phoneDigits.length == 10 || phoneDigits.length == 11) && password.trim().length >= 4
     // 태블릿만 총괄을 고를 수 있다. 폰은 항상 게스트. 이전 선택은 기억하지 않는다.
     val canChooseLead = LocalConfiguration.current.smallestScreenWidthDp >= 600
     var hostScreen by remember { mutableStateOf(false) }
@@ -91,11 +95,13 @@ fun JoinScreen(controller: IntercomController) {
             JoinFormValues(
                 serverUrl = serverUrl.trim().trimEnd('/'),
                 roomId = "",
-                nickname = nickname.trim().ifBlank { "총괄" },
+                nickname = nickname.trim(),
                 entryMode = EntryMode.HOST,
                 inviteSecret = controller.loadHostInvite(),
                 role = IntercomRole.LEAD,
-                channel = ChannelId.ALL
+                channel = ChannelId.ALL,
+                phone = phone,
+                password = password
             )
         )
     }
@@ -133,9 +139,9 @@ fun JoinScreen(controller: IntercomController) {
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             when {
-                !choseStart -> "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."
-                hostScreen -> "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
-                else -> "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
+                !choseStart -> "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다."
+                hostScreen -> "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
+                else -> "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
             },
             color = InkMuted,
             fontSize = 14.sp
@@ -212,11 +218,28 @@ fun JoinScreen(controller: IntercomController) {
             OutlinedTextField(
                 value = nickname,
                 onValueChange = { nickname = it },
-                label = { Text("닉네임") },
+                label = { Text("이름") },
                 modifier = Modifier.fillMaxWidth(),
                 colors = fieldColors,
                 singleLine = true
             )
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it },
+                label = { Text("전화번호") },
+                modifier = Modifier.fillMaxWidth(),
+                colors = fieldColors,
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("비밀번호 (4자 이상)") },
+                modifier = Modifier.fillMaxWidth(),
+                colors = fieldColors,
+                singleLine = true
+            )
+            Text("처음 로그인하면 계정이 만들어집니다.", color = InkMuted, fontSize = 12.sp)
 
             if (choseStart && !hostScreen) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -276,7 +299,9 @@ fun JoinScreen(controller: IntercomController) {
                                     entryMode = EntryMode.JOIN,
                                     inviteSecret = inviteSecret.trim(),
                                     role = if (role == IntercomRole.LEAD) IntercomRole.CREW else role,
-                                    channel = channel
+                                    channel = channel,
+                                    phone = phone,
+                                    password = password
                                 )
                             )
                         },
@@ -289,7 +314,8 @@ fun JoinScreen(controller: IntercomController) {
 
             val canSubmit = choseStart && !joining &&
                 serverUrl.isNotBlank() &&
-                ((hostScreen && canChooseLead) || (!hostScreen && inviteSecret.trim().length >= 4 && nickname.isNotBlank()))
+                loginReady &&
+                ((hostScreen && canChooseLead) || (!hostScreen && inviteSecret.trim().length >= 4))
 
             Button(
                 onClick = {
@@ -304,7 +330,9 @@ fun JoinScreen(controller: IntercomController) {
                                 entryMode = EntryMode.JOIN,
                                 inviteSecret = inviteSecret.trim(),
                                 role = if (role == IntercomRole.LEAD) IntercomRole.CREW else role,
-                                channel = channel
+                                channel = channel,
+                                phone = phone,
+                                password = password
                             )
                         )
                     }

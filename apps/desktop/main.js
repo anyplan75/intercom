@@ -1,7 +1,7 @@
 /**
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
  * 스마트인터컴 데스크톱 — 웹 클라이언트(Electron) 셸.
- * 기본: Funnel(시그널링+웹 같은 출처). --local: 번들 out. 연결 주소는 화면에 쓰지 않음.
+ * 로그인·팀 구성·역할별 송신은 웹과 같다. 기본: Funnel. --local: 번들 out. 연결 주소는 화면에 쓰지 않음.
  */
 const { app, BrowserWindow, Menu, session, shell, dialog, ipcMain, clipboard } = require("electron");
 const fs = require("node:fs");

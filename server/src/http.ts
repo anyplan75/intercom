@@ -25,6 +25,14 @@ import { macrosForRolePreset, rolesPreset } from "./presets";
 import { roomInviteExists } from "./roomInvites";
 import { rooms } from "./rooms";
 import { normalizeRole } from "@intercom/types";
+import { loginOrRegister, verifyLoginToken } from "./accounts";
+import {
+  listRoster,
+  removeRosterMember,
+  upsertRosterMember,
+  type RosterMember,
+} from "./roster";
+import type { IntercomRole } from "@intercom/types";
 
 const startedAt = Date.now();
 
@@ -72,6 +80,169 @@ export function createHttpApp() {
 
   app.use(cors(corsOptions));
   app.use(express.json({ limit: "32kb" }));
+
+  app.post("/api/login", (req, res) => {
+    const body = (req.body || {}) as {
+      name?: string;
+      phone?: string;
+      password?: string;
+    };
+    const result = loginOrRegister(body);
+    if (!result.ok) {
+      res.status(result.status).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      exp: result.exp,
+      name: result.name,
+      phone: result.phone,
+      created: result.created,
+    });
+  });
+
+  function rosterActor(req: express.Request):
+    | {
+        ok: true;
+        roomId: string;
+        role: IntercomRole;
+        branchPath: string;
+      }
+    | { ok: false; status: number; code: string; message: string } {
+    const login = verifyLoginToken(
+      (typeof req.query.loginToken === "string" && req.query.loginToken) ||
+        req.header("x-login-token") ||
+        ((req.body || {}) as { loginToken?: string }).loginToken,
+    );
+    if (!login.ok) {
+      return { ok: false, status: 401, code: login.code, message: login.message };
+    }
+    const joinToken =
+      (typeof req.query.joinToken === "string" && req.query.joinToken) ||
+      req.header("x-join-token") ||
+      ((req.body || {}) as { joinToken?: string }).joinToken;
+    const checked = verifyJoinToken(joinToken);
+    if (!checked.ok) {
+      return { ok: false, status: 401, code: checked.code, message: checked.message };
+    }
+    const roomId = checked.claims.roomId;
+    const actor = rooms.findByPhone(roomId, login.claims.phone);
+    if (!actor) {
+      return {
+        ok: false,
+        status: 403,
+        code: "not_in_room",
+        message: "방에 들어간 뒤 팀을 구성하세요",
+      };
+    }
+    return {
+      ok: true,
+      roomId,
+      role: actor.role,
+      branchPath: actor.branchPath,
+    };
+  }
+
+  function visibleRoster(
+    actor: { role: IntercomRole; branchPath: string },
+    members: RosterMember[],
+  ): RosterMember[] {
+    if (actor.role === "lead") return members;
+    if (actor.role === "mid" || actor.role === "team") {
+      const slot = Number((actor.branchPath || "").split(".")[0]);
+      return members.filter(
+        (m) => m.role === "crew" && Number(m.branchPath.split(".")[0]) === slot,
+      );
+    }
+    return [];
+  }
+
+  app.get("/api/roster", (req, res) => {
+    const actor = rosterActor(req);
+    if (!actor.ok) {
+      res.status(actor.status).json({ ok: false, code: actor.code, message: actor.message });
+      return;
+    }
+    if (actor.role !== "lead" && actor.role !== "mid" && actor.role !== "team") {
+      res.status(403).json({
+        ok: false,
+        code: "forbidden",
+        message: "총괄 또는 감독만 팀 구성을 볼 수 있습니다",
+      });
+      return;
+    }
+    res.json({ ok: true, members: visibleRoster(actor, listRoster(actor.roomId)) });
+  });
+
+  app.post("/api/roster", (req, res) => {
+    const actor = rosterActor(req);
+    if (!actor.ok) {
+      res.status(actor.status).json({ ok: false, code: actor.code, message: actor.message });
+      return;
+    }
+    const body = (req.body || {}) as {
+      id?: string;
+      name?: string;
+      phone?: string;
+      password?: string;
+      role?: string;
+      deptSlot?: number;
+    };
+    const role = normalizeRole(body.role) || "crew";
+    const result = upsertRosterMember({
+      roomId: actor.roomId,
+      actorRole: actor.role,
+      actorBranchPath: actor.branchPath,
+      id: body.id,
+      name: body.name || "",
+      phone: body.phone || "",
+      password: body.password,
+      role,
+      deptSlot: body.deptSlot,
+    });
+    if (!result.ok) {
+      res.status(result.code === "forbidden" ? 403 : 400).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      member: result.member,
+      members: visibleRoster(actor, listRoster(actor.roomId)),
+    });
+  });
+
+  app.post("/api/roster/remove", (req, res) => {
+    const actor = rosterActor(req);
+    if (!actor.ok) {
+      res.status(actor.status).json({ ok: false, code: actor.code, message: actor.message });
+      return;
+    }
+    const id = String(((req.body || {}) as { id?: string }).id || "");
+    const result = removeRosterMember({
+      roomId: actor.roomId,
+      actorRole: actor.role,
+      actorBranchPath: actor.branchPath,
+      id,
+    });
+    if (!result.ok) {
+      res.status(result.code === "forbidden" ? 403 : 400).json({
+        ok: false,
+        code: result.code,
+        message: result.message,
+      });
+      return;
+    }
+    res.json({ ok: true, members: visibleRoster(actor, listRoster(actor.roomId)) });
+  });
 
   app.get("/health", (_req, res) => {
     const body: HealthResponse = {

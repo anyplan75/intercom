@@ -29,6 +29,9 @@ final class IntercomController: ObservableObject {
     @Published var pendingInviteSecret: String?
     /// 같은 비밀번호 방이 여러 개일 때 고를 목록
     @Published var overlapRoomIds: [String] = []
+    @Published var roleTreeEnabled = false
+    @Published var rosterMembers: [RosterMember] = []
+    @Published var rosterNote: String?
 
     let audio = AudioSessionManager.shared
     let webrtc = WebRTCManager()
@@ -38,6 +41,7 @@ final class IntercomController: ObservableObject {
     private var joinValues: JoinFormValues?
     private var pathTokenCancellable: AnyCancellable?
     private var joinToken: String?
+    private var loginToken: String = ""
     /// 송신 종료 직후 늦게 도착하는 확정 자막을 받기 위한 유예
     private var speechCommitGraceUntil: Date?
     private var lastCommittedSpeech: String = ""
@@ -168,6 +172,17 @@ final class IntercomController: ObservableObject {
             try audio.configureForIntercom()
             await speech.requestAuthorization()
 
+            let login = try await mintLogin(
+                serverURL: values.serverURL,
+                name: values.nickname,
+                phone: values.phone,
+                password: values.password
+            )
+            loginToken = login.token
+            var named = values
+            named.nickname = login.name
+            named.loginToken = login.token
+
             let minted = try await mintJoinToken(
                 serverURL: values.serverURL,
                 roomId: values.roomId,
@@ -175,7 +190,7 @@ final class IntercomController: ObservableObject {
                 entryMode: values.entryMode
             )
             let roomId = minted.roomId
-            var stored = values
+            var stored = named
             stored.roomId = roomId
             stored.inviteSecret = minted.inviteSecret
             joinValues = stored
@@ -195,17 +210,21 @@ final class IntercomController: ObservableObject {
             webrtc.applyIceConfig(ice)
             webrtc.prepareLocalAudio()
             webrtc.setSelf(peerId: peerId)
+            let tree = await fetchRoleTree(serverURL: values.serverURL)
+            roleTreeEnabled = tree
+            webrtc.setRoleTreeEnabled(tree)
 
             signaling.connect(serverURL: values.serverURL)
             try await waitUntilConnected(timeout: 12)
 
             let (selfPeer, room) = try await signaling.join(
                 roomId: roomId,
-                nickname: values.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
+                nickname: named.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
                 role: values.role,
                 channel: values.channel,
                 peerId: peerId,
-                joinToken: token
+                joinToken: token,
+                loginToken: login.token
             )
             self.selfPeer = selfPeer
             applyRoom(room)
@@ -230,7 +249,12 @@ final class IntercomController: ObservableObject {
         audio.tearDown()
         joined = false
         isHostSession = false
+        roleTreeEnabled = false
+        webrtc.setRoleTreeEnabled(false)
         inviteSecret = ""
+        loginToken = ""
+        rosterMembers = []
+        rosterNote = nil
         selfPeer = nil
         room = nil
         captions = []
@@ -263,6 +287,46 @@ final class IntercomController: ObservableObject {
 
     func startAllCall() { signaling.startAllCall() }
     func stopAllCall() { signaling.stopAllCall() }
+
+    func setTransmitTarget(_ target: String) {
+        signaling.setTransmitTarget(target)
+        if var me = selfPeer {
+            me.transmitTarget = target
+            me.transmitCustomized = true
+            selfPeer = me
+        }
+    }
+
+    func setTransmitScope(scope: String, peerIds: [String]? = nil, teamSlots: [Int]? = nil) {
+        signaling.setTransmitScope(scope: scope, peerIds: peerIds, teamSlots: teamSlots)
+        if var me = selfPeer {
+            me.transmitScope = scope
+            if let peerIds { me.transmitPeerIds = peerIds }
+            if let teamSlots { me.transmitTeamSlots = teamSlots }
+            me.transmitCustomized = true
+            selfPeer = me
+            if var room, let idx = room.participants.firstIndex(where: { $0.peerId == me.peerId }) {
+                room.participants[idx] = me
+                self.room = room
+                webrtc.setParticipants(room.participants)
+            }
+        }
+    }
+
+    func setCrossAllow(peerId: String, allow: Bool) {
+        signaling.setCrossAllow(targetPeerId: peerId, allow: allow)
+        if var me = selfPeer {
+            var ids = Set(me.crossAllowPeerIds)
+            if allow { ids.insert(peerId) } else { ids.remove(peerId) }
+            me.crossAllowPeerIds = Array(ids)
+            selfPeer = me
+            if var room, let idx = room.participants.firstIndex(where: { $0.peerId == me.peerId }) {
+                room.participants[idx] = me
+                self.room = room
+                webrtc.setParticipants(room.participants)
+            }
+        }
+    }
 
     func setHandsFree(_ on: Bool) {
         handsFree = on
@@ -411,6 +475,7 @@ final class IntercomController: ObservableObject {
             selfPeer = me
         }
         webrtc.setRoomMeta(hostPeerId: state.hostPeerId, allCallActive: state.allCallActive)
+        webrtc.setRoleTreeEnabled(roleTreeEnabled)
         webrtc.syncPeers(state.participants)
     }
 
@@ -472,6 +537,9 @@ final class IntercomController: ObservableObject {
             joinValues = stored
             let token = minted.token
             joinToken = token
+            let tree = await fetchRoleTree(serverURL: values.serverURL)
+            roleTreeEnabled = tree
+            webrtc.setRoleTreeEnabled(tree)
             if !signaling.isConnected {
                 signaling.connect(serverURL: values.serverURL)
                 try await waitUntilConnected(timeout: 12)
@@ -483,7 +551,8 @@ final class IntercomController: ObservableObject {
                 role: values.role,
                 channel: channel,
                 peerId: peerId,
-                joinToken: token
+                joinToken: token,
+                loginToken: loginToken
             )
             self.selfPeer = selfPeer
             applyRoom(room)
@@ -560,6 +629,132 @@ final class IntercomController: ObservableObject {
         let resolvedSecret = (decoded.inviteSecret ?? secret)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return MintedJoin(token: token, roomId: resolvedRoom, inviteSecret: resolvedSecret)
+    }
+
+    private func mintLogin(
+        serverURL: String,
+        name: String,
+        phone: String,
+        password: String
+    ) async throws -> (token: String, name: String) {
+        let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/login") else {
+            throw SignalingError.message("로그인 주소가 올바르지 않습니다")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 12
+        let digits = phone.filter(\.isNumber)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "phone": digits,
+            "password": password.trimmingCharacters(in: .whitespacesAndNewlines)
+        ])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let decoded = try JSONDecoder().decode(LoginResponse.self, from: data)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let token = decoded.token, !token.isEmpty else {
+            throw SignalingError.message(decoded.message ?? "이름·전화번호·비밀번호를 확인하세요")
+        }
+        return (token, decoded.name ?? name)
+    }
+
+    func refreshRoster() async {
+        guard let values = joinValues, let token = joinToken, !loginToken.isEmpty else { return }
+        let base = values.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/roster") else { return }
+        var request = URLRequest(url: url)
+        request.setValue(loginToken, forHTTPHeaderField: "x-login-token")
+        request.setValue(token, forHTTPHeaderField: "x-join-token")
+        request.timeoutInterval = 10
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try JSONDecoder().decode(RosterListResponse.self, from: data)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                rosterNote = decoded.message ?? "팀 구성을 불러오지 못했습니다"
+                return
+            }
+            rosterMembers = decoded.members ?? []
+            rosterNote = nil
+        } catch {
+            rosterNote = error.localizedDescription
+        }
+    }
+
+    func saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int) async -> Bool {
+        guard let values = joinValues, let token = joinToken, !loginToken.isEmpty else { return false }
+        let base = values.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/roster") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(loginToken, forHTTPHeaderField: "x-login-token")
+        request.setValue(token, forHTTPHeaderField: "x-join-token")
+        request.timeoutInterval = 10
+        var body: [String: Any] = [
+            "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "phone": phone.filter(\.isNumber),
+            "role": role.rawValue,
+            "deptSlot": deptSlot
+        ]
+        let pw = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !pw.isEmpty { body["password"] = pw }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try JSONDecoder().decode(RosterListResponse.self, from: data)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                rosterNote = decoded.message ?? "구성원을 저장하지 못했습니다"
+                return false
+            }
+            rosterMembers = decoded.members ?? []
+            rosterNote = nil
+            return true
+        } catch {
+            rosterNote = error.localizedDescription
+            return false
+        }
+    }
+
+    func removeRosterMember(id: String) async {
+        guard let values = joinValues, let token = joinToken, !loginToken.isEmpty else { return }
+        let base = values.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/roster/remove") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(loginToken, forHTTPHeaderField: "x-login-token")
+        request.setValue(token, forHTTPHeaderField: "x-join-token")
+        request.timeoutInterval = 10
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["id": id])
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let decoded = try JSONDecoder().decode(RosterListResponse.self, from: data)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                rosterNote = decoded.message ?? "구성원을 빼지 못했습니다"
+                return
+            }
+            rosterMembers = decoded.members ?? []
+            rosterNote = nil
+        } catch {
+            rosterNote = error.localizedDescription
+        }
+    }
+
+    private func fetchRoleTree(serverURL: String) async -> Bool {
+        let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/features") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return false }
+            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return obj?["roleTree"] as? Bool ?? false
+        } catch {
+            return false
+        }
     }
 
     private func fetchIceConfig(

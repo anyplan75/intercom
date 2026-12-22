@@ -12,6 +12,8 @@ struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var nickname: String = ""
+    @State private var phone: String = ""
+    @State private var password: String = ""
     /// 다시 켜도 이전 선택을 기억하지 않는다. 아이폰은 처음부터 게스트.
     @State private var screen: HostOrJoin? = Self.canChooseLead ? nil : .join
     @State private var inviteSecret: String = ""
@@ -43,10 +45,10 @@ struct JoinView: View {
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
                     Text(screen == .host
-                         ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+                         ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
                          : screen == .join
-                         ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
-                         : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다.")
+                         ? "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
+                         : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
@@ -93,9 +95,15 @@ struct JoinView: View {
                         }
                     }
 
-                    if screen != nil {
-                        field("닉네임", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
-                    }
+                    field("이름", text: $nickname, prompt: "이름")
+                    field("전화번호", text: $phone, prompt: "숫자 10~11자리")
+                    SecureField("비밀번호 (4자 이상)", text: $password)
+                        .padding(12)
+                        .background(IntercomTheme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    Text("처음 로그인하면 계정이 만들어집니다.")
+                        .font(.caption2)
+                        .foregroundStyle(IntercomTheme.muted)
 
                     if screen == .join {
                         HStack(spacing: 12) {
@@ -194,9 +202,12 @@ struct JoinView: View {
         if controller.joining { return false }
         if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         guard let screen else { return false }
-        if screen == .host { return Self.canChooseLead }
-        return inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
-            && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let digits = phone.filter(\.isNumber)
+        let loginOk = !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (digits.count == 10 || digits.count == 11)
+            && password.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
+        if screen == .host { return Self.canChooseLead && loginOk }
+        return loginOk && inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
     }
 
     private func submit(roomId: String = "") async {
@@ -207,11 +218,13 @@ struct JoinView: View {
                 JoinFormValues(
                     serverURL: url,
                     roomId: "",
-                    nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "총괄" : nickname,
+                    nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines),
                     entryMode: .host,
                     inviteSecret: HostInviteStore.load(),
                     role: .lead,
-                    channel: .ALL
+                    channel: .ALL,
+                    phone: phone,
+                    password: password
                 )
             )
             return
@@ -225,7 +238,9 @@ struct JoinView: View {
                 entryMode: .join,
                 inviteSecret: inviteSecret,
                 role: role == .lead ? .crew : role,
-                channel: channel
+                channel: channel,
+                phone: phone,
+                password: password
             )
         )
     }

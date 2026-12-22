@@ -7,9 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		017EB53B66731DDEFC7DCC45 /* TransmitScopeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD62EAB3A9DBEA5687A0429 /* TransmitScopeBar.swift */; };
 		0E304E7D6320CCC5F39F4851 /* IntercomModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */; };
 		0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0960AFA3A89CA65FD2A40C69 /* RoomView.swift */; };
 		1983C46B0EF625835040A973 /* IntercomController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33BD349A2418AAC85EF2441E /* IntercomController.swift */; };
+		1AAAF7F2F97FA43D794B1B43 /* MessageRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = B936B75A8435921949D93366 /* MessageRouting.swift */; };
 		2CCCCE618F511654F114CD74 /* MacroLayoutStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E30C0F3CCC0D43DD1968A7 /* MacroLayoutStore.swift */; };
 		45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */; };
 		493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00C47941C4BF8FFD9A89901 /* PeerIdStore.swift */; };
@@ -25,6 +27,7 @@
 		B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */; };
 		B964DC7642206ADBEA1C0F20 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91FDDE9E624C31A3DE789E2B /* Components.swift */; };
 		C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */; };
+		CEBA1D96E1DB1BB6B2F522B5 /* TeamRosterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D253984FF1D3CCDF4843739 /* TeamRosterBar.swift */; };
 		DAE3A905A16E56F565BE4348 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */; };
 		E7E45415003FF7C91CAC3CF9 /* SocketIO in Frameworks */ = {isa = PBXBuildFile; productRef = 26EB586B91DF002FB136BE56 /* SocketIO */; };
 		EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF7A985011B57F91435B832 /* StageMonitorView.swift */; };
@@ -37,18 +40,21 @@
 		1823CCAFA4C0AD65F233608E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizerManager.swift; sourceTree = "<group>"; };
 		33BD349A2418AAC85EF2441E /* IntercomController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomController.swift; sourceTree = "<group>"; };
+		4CD62EAB3A9DBEA5687A0429 /* TransmitScopeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmitScopeBar.swift; sourceTree = "<group>"; };
 		5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeImage.swift; sourceTree = "<group>"; };
 		6014CB8774C112CEA4E93983 /* JoinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinView.swift; sourceTree = "<group>"; };
 		658B3D37DA26AA344B44C4FD /* InviteLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteLink.swift; sourceTree = "<group>"; };
 		68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCManager.swift; sourceTree = "<group>"; };
 		72E30C0F3CCC0D43DD1968A7 /* MacroLayoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroLayoutStore.swift; sourceTree = "<group>"; };
 		795F4C963C4ABF97BB178850 /* Intercom.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Intercom.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7D253984FF1D3CCDF4843739 /* TeamRosterBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamRosterBar.swift; sourceTree = "<group>"; };
 		8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantSheet.swift; sourceTree = "<group>"; };
 		91FDDE9E624C31A3DE789E2B /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		9AB3715F552BB4AE3E6CA2A3 /* IntercomTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomTheme.swift; sourceTree = "<group>"; };
 		9EFA974564721D327E4FE911 /* SignalingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalingClient.swift; sourceTree = "<group>"; };
 		A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConsoleView.swift; sourceTree = "<group>"; };
 		B26967FD02FB4032AAB1CE3A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B936B75A8435921949D93366 /* MessageRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRouting.swift; sourceTree = "<group>"; };
 		BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		DA2C260085AF884F468B8B57 /* Team.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Team.xcconfig; sourceTree = "<group>"; };
 		DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomModels.swift; sourceTree = "<group>"; };
@@ -102,6 +108,8 @@
 				8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */,
 				0960AFA3A89CA65FD2A40C69 /* RoomView.swift */,
 				FCF7A985011B57F91435B832 /* StageMonitorView.swift */,
+				7D253984FF1D3CCDF4843739 /* TeamRosterBar.swift */,
+				4CD62EAB3A9DBEA5687A0429 /* TransmitScopeBar.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -143,6 +151,7 @@
 			children = (
 				BE6C164A38B9831C6BD6A8F3 /* AudioSessionManager.swift */,
 				33BD349A2418AAC85EF2441E /* IntercomController.swift */,
+				B936B75A8435921949D93366 /* MessageRouting.swift */,
 				E00C47941C4BF8FFD9A89901 /* PeerIdStore.swift */,
 				9EFA974564721D327E4FE911 /* SignalingClient.swift */,
 				28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */,
@@ -250,6 +259,7 @@
 				7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */,
 				45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */,
 				2CCCCE618F511654F114CD74 /* MacroLayoutStore.swift in Sources */,
+				1AAAF7F2F97FA43D794B1B43 /* MessageRouting.swift in Sources */,
 				B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */,
 				493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */,
 				65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */,
@@ -257,6 +267,8 @@
 				7953F939A109F19AED95646A /* SignalingClient.swift in Sources */,
 				C1DE22BE6AC97C8EB64E040D /* SpeechRecognizerManager.swift in Sources */,
 				EEBD60812EC5977D50F74155 /* StageMonitorView.swift in Sources */,
+				CEBA1D96E1DB1BB6B2F522B5 /* TeamRosterBar.swift in Sources */,
+				017EB53B66731DDEFC7DCC45 /* TransmitScopeBar.swift in Sources */,
 				B40120F1AA64B7E271E7B8A6 /* WebRTCManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -67,6 +67,14 @@ export function joinTokenBySecretUrl(serverUrl: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/join-token`;
 }
 
+export function loginUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/login`;
+}
+
+export function rosterUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/roster`;
+}
+
 /** 초대자: 방 초대 비밀번호 설정 + 티켓 */
 export function hostRoomUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/host`;

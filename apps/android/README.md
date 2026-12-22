@@ -19,7 +19,7 @@ cd /Users/anyplan/Dev/intercom/apps/android
 ./gradlew :app:assembleDebug
 ```
 
-앱을 다시 켜도 이전 선택을 기억하지 않습니다. 안드로이드 폰은 게스트로만 입장하고, 태블릿만 총괄 또는 게스트를 고릅니다. 게스트는 초대 비밀번호·QR·문자 링크입니다. 연결 주소는 BuildConfig(`intercom.signaling.url`) 또는 Debug 기본값에만 두고, 시작 화면과 입장 화면에는 나오지 않습니다.
+앱을 다시 켜도 이전 선택을 기억하지 않습니다. 안드로이드 폰은 게스트로만 입장하고, 태블릿만 총괄 또는 게스트를 고릅니다. 게스트는 초대 비밀번호·QR·문자 링크입니다. 태블릿 설정의 팀 구성은 데스크톱과 같고, 폰은 로그인만 합니다. 연결 주소는 BuildConfig(`intercom.signaling.url`) 또는 Debug 기본값에만 두고, 시작 화면과 입장 화면에는 나오지 않습니다.
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 

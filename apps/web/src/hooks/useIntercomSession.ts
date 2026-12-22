@@ -20,6 +20,7 @@ import {
   type RoomParticipant,
   type RoomState,
   type TallyState,
+  type TransmitScope,
   type TransmitTarget,
   type VoiceAccess,
   type VoiceClipGrantBroadcast,
@@ -77,6 +78,8 @@ export interface JoinFormValues {
   channel: ChannelId;
   branchPath?: string;
   parentPeerId?: string;
+  /** POST /api/login 토큰 */
+  loginToken?: string;
 }
 
 export interface CaptionLine {
@@ -120,6 +123,9 @@ export interface UseIntercomSessionResult {
   isHostSession: boolean;
   /** 같은 비밀번호 방이 여러 개일 때 고를 방 번호 */
   overlapRooms: string[];
+  loginToken: string;
+  joinToken: string;
+  serverUrl: string;
   setChannel: (channel: ChannelId) => void;
   setTally: (targetPeerId: string, tally: TallyState) => void;
   startAllCall: () => void;
@@ -135,6 +141,13 @@ export interface UseIntercomSessionResult {
   macros: MacroItem[];
   sendTextCaption: (text: string) => void;
   setTransmitTarget: (target: TransmitTarget) => void;
+  setTransmitScope: (payload: {
+    scope: TransmitScope;
+    peerIds?: string[];
+    teamSlots?: number[];
+  }) => void;
+  setCrossAllow: (targetPeerId: string, allow: boolean) => void;
+  roleTreeEnabled: boolean;
   setVoiceAccess: (targetPeerId: string, access: VoiceAccess) => void;
   voiceQueue: VoiceQueueStateBroadcast | null;
   /** 내 대기 순번(1=다음). 없으면 null. 재생 중이면 0 */
@@ -171,9 +184,14 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [inviteSecret, setInviteSecret] = useState("");
   const [isHostSession, setIsHostSession] = useState(false);
   const [overlapRooms, setOverlapRooms] = useState<string[]>([]);
+  const [roleTreeEnabled, setRoleTreeEnabled] = useState(false);
+  const [loginToken, setLoginToken] = useState("");
+  const [joinToken, setJoinToken] = useState("");
+  const [serverUrl, setServerUrl] = useState("");
 
   const socketRef = useRef<Socket | null>(null);
   const joinTokenRef = useRef<string | null>(null);
+  const loginTokenRef = useRef<string>("");
   const macrosRef = useRef<MacroItem[]>([]);
   const meshRef = useRef<WebRtcMesh | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -381,6 +399,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
     setRoom(null);
     setInviteSecret("");
     setIsHostSession(false);
+    setRoleTreeEnabled(false);
+    setLoginToken("");
+    setJoinToken("");
+    setServerUrl("");
+    loginTokenRef.current = "";
     selfRef.current = null;
     roomRef.current = null;
   }, [stopClipPlayback]);
@@ -459,6 +482,10 @@ export function useIntercomSession(): UseIntercomSessionResult {
           );
         }
         joinTokenRef.current = tokenBody.token;
+        loginTokenRef.current = values.loginToken?.trim() || "";
+        setLoginToken(loginTokenRef.current);
+        setJoinToken(tokenBody.token);
+        setServerUrl(values.serverUrl.trim().replace(/\/$/, ""));
         if ("roomId" in tokenBody && tokenBody.roomId) {
           roomIdNorm = String(tokenBody.roomId).trim().toUpperCase();
         }
@@ -485,18 +512,19 @@ export function useIntercomSession(): UseIntercomSessionResult {
         macrosRef.current = presetMacros;
         setMacros(presetMacros);
 
-        let roleTreeEnabled = false;
+        let nextRoleTree = false;
         try {
           const featRes = await fetch(featuresUrl(values.serverUrl), {
             signal: AbortSignal.timeout(8000),
           });
           if (featRes.ok) {
             const feat = (await featRes.json()) as { roleTree?: boolean };
-            roleTreeEnabled = Boolean(feat.roleTree);
+            nextRoleTree = Boolean(feat.roleTree);
           }
         } catch {
           /* 구버전 서버 — 가지 음성 off */
         }
+        setRoleTreeEnabled(nextRoleTree);
 
         await requestWakeLock();
         wakeCleanupRef.current = attachWakeLockVisibility();
@@ -537,7 +565,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
           },
         });
         meshRef.current = mesh;
-        mesh.setRoleTreeEnabled(roleTreeEnabled);
+        mesh.setRoleTreeEnabled(nextRoleTree);
         await mesh.setIceFromConfig(iceConfig);
         mesh.setLocalStream(stream);
         recorderRef.current.attach(stream);
@@ -572,6 +600,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
               role: values.role,
               channel: values.channel,
               joinToken: joinTokenRef.current!,
+              loginToken: loginTokenRef.current || undefined,
               peerId,
               branchPath: values.branchPath,
               parentPeerId: values.parentPeerId,
@@ -630,6 +659,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
               const tb = (await tr.json()) as JoinTokenResponse | HostRoomResponse;
               if (!tr.ok || !tb.token) throw new Error("재입장 티켓 실패");
               joinTokenRef.current = tb.token;
+              setJoinToken(tb.token);
               if (tb.roomId) v.roomId = tb.roomId;
               if ("inviteSecret" in tb && tb.inviteSecret) {
                 v.inviteSecret = tb.inviteSecret;
@@ -650,6 +680,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 role: v.role,
                 channel: selfRef.current?.channel || v.channel,
                 joinToken: joinTokenRef.current!,
+                loginToken: loginTokenRef.current || undefined,
                 peerId: loadOrCreatePeerId(),
                 branchPath: selfRef.current?.branchPath || v.branchPath,
                 parentPeerId: selfRef.current?.parentPeerId || v.parentPeerId,
@@ -980,27 +1011,66 @@ export function useIntercomSession(): UseIntercomSessionResult {
     });
   }, [pushFinalCaption]);
 
-  const setTransmitTarget = useCallback((target: TransmitTarget) => {
-    socketRef.current?.emit(ClientEvents.transmitTargetSet, { target });
-    setSelf((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, transmitTarget: target };
-      selfRef.current = next;
-      meshRef.current?.setSelf(next);
-      return next;
-    });
-    setRoom((prev) => {
-      if (!prev || !selfRef.current) return prev;
-      const participants = prev.participants.map((p) =>
-        p.peerId === selfRef.current!.peerId ? { ...p, transmitTarget: target } : p,
-      );
-      const next = { ...prev, participants };
-      roomRef.current = next;
-      meshRef.current?.setParticipants(participants);
-      return next;
-    });
-    applyRemoteAudioGraph();
-  }, [applyRemoteAudioGraph]);
+  const applySelfPatch = useCallback(
+    (patch: Partial<RoomParticipant>) => {
+      setSelf((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, ...patch };
+        selfRef.current = next;
+        meshRef.current?.setSelf(next);
+        return next;
+      });
+      setRoom((prev) => {
+        if (!prev || !selfRef.current) return prev;
+        const participants = prev.participants.map((p) =>
+          p.peerId === selfRef.current!.peerId ? { ...p, ...patch } : p,
+        );
+        const next = { ...prev, participants };
+        roomRef.current = next;
+        meshRef.current?.setParticipants(participants);
+        return next;
+      });
+      applyRemoteAudioGraph();
+    },
+    [applyRemoteAudioGraph],
+  );
+
+  const setTransmitTarget = useCallback(
+    (target: TransmitTarget) => {
+      socketRef.current?.emit(ClientEvents.transmitTargetSet, { target });
+      applySelfPatch({ transmitTarget: target, transmitCustomized: true });
+    },
+    [applySelfPatch],
+  );
+
+  const setTransmitScope = useCallback(
+    (payload: {
+      scope: TransmitScope;
+      peerIds?: string[];
+      teamSlots?: number[];
+    }) => {
+      socketRef.current?.emit(ClientEvents.transmitTargetSet, payload);
+      applySelfPatch({
+        transmitScope: payload.scope,
+        transmitPeerIds: payload.peerIds ?? selfRef.current?.transmitPeerIds ?? [],
+        transmitTeamSlots:
+          payload.teamSlots ?? selfRef.current?.transmitTeamSlots ?? [],
+        transmitCustomized: true,
+      });
+    },
+    [applySelfPatch],
+  );
+
+  const setCrossAllow = useCallback(
+    (targetPeerId: string, allow: boolean) => {
+      socketRef.current?.emit(ClientEvents.crossAllowSet, { targetPeerId, allow });
+      const current = new Set(selfRef.current?.crossAllowPeerIds || []);
+      if (allow) current.add(targetPeerId);
+      else current.delete(targetPeerId);
+      applySelfPatch({ crossAllowPeerIds: [...current] });
+    },
+    [applySelfPatch],
+  );
 
   const setVoiceAccess = useCallback((targetPeerId: string, access: VoiceAccess) => {
     socketRef.current?.emit(ClientEvents.voiceAccessSet, { targetPeerId, access });
@@ -1086,6 +1156,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
     inviteSecret,
     isHostSession,
     overlapRooms,
+    loginToken,
+    joinToken,
+    serverUrl,
     setChannel,
     setTally,
     startAllCall,
@@ -1100,6 +1173,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
     macros,
     sendTextCaption,
     setTransmitTarget,
+    setTransmitScope,
+    setCrossAllow,
+    roleTreeEnabled,
     setVoiceAccess,
     voiceQueue,
     myQueuePosition,

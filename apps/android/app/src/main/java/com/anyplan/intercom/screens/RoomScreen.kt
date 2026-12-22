@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -126,7 +127,7 @@ fun RoomScreen(controller: IntercomController) {
             ConnectionBadgeChip(overallBadge)
             Spacer(modifier = Modifier.width(6.dp))
             SecondaryTextButton("모니터") { showStageMonitor = true }
-            SecondaryTextButton(if (showMore) "닫기" else "기타") { showMore = !showMore }
+            SecondaryTextButton(if (showMore) "닫기" else "설정") { showMore = !showMore }
             SecondaryTextButton("나가기") { controller.leave() }
         }
 
@@ -140,6 +141,7 @@ fun RoomScreen(controller: IntercomController) {
         }
 
         ChannelTabs(active = me.channel, onChange = { controller.setChannel(it) })
+        TransmitScopeBar(controller = controller, me = me, participants = state.participants)
 
         Column(
             modifier = Modifier
@@ -195,6 +197,15 @@ fun RoomScreen(controller: IntercomController) {
                         color = InkMuted,
                         fontSize = 11.sp
                     )
+                    if (LocalConfiguration.current.smallestScreenWidthDp >= 600) {
+                        TeamRosterBar(controller = controller, me = me)
+                    } else {
+                        Text(
+                            "팀 구성은 맥·윈도우 데스크톱의 설정에서 합니다. 폰에서는 로그인만 합니다.",
+                            color = InkMuted,
+                            fontSize = 11.sp
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("자막 크기", color = InkMuted, fontSize = 12.sp)
                         Spacer(modifier = Modifier.width(8.dp))
