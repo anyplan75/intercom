@@ -33,6 +33,7 @@ import {
 } from "./captionMirror";
 import { captionStore } from "./captionStore";
 import { config } from "./config";
+import { verifyLoginToken } from "./accounts";
 import { verifyJoinToken } from "./joinToken";
 import { KNOWN_MACRO_IDS, macroLabel } from "./presets";
 import { clearRoomInvite } from "./roomInvites";
@@ -99,7 +100,7 @@ export function attachSignaling(httpServer: HttpServer) {
 
   io.on("connection", (socket) => {
     socket.on(ClientEvents.roomJoin, (payload: RoomJoinPayload, ack?) => {
-      if (!payload?.roomId?.trim() || !payload?.nickname?.trim()) {
+      if (!payload?.roomId?.trim() || (!payload?.loginToken && !payload?.nickname?.trim())) {
         fail(socket, ack, "bad_join", "roomId와 nickname이 필요합니다");
         return;
       }
@@ -108,6 +109,15 @@ export function attachSignaling(httpServer: HttpServer) {
       if (!tokenCheck.ok) {
         fail(socket, ack, tokenCheck.code, tokenCheck.message);
         return;
+      }
+      let nickname = (payload.nickname || "").trim();
+      if (payload.loginToken) {
+        const login = verifyLoginToken(payload.loginToken);
+        if (!login.ok) {
+          fail(socket, ack, login.code, login.message);
+          return;
+        }
+        nickname = login.claims.name;
       }
       // 상황실: 관리자 발급 링크(via=ops)만. 일반 티켓으로 ops 선택 불가.
       // 게스트: 제품에서 제거 — 입장 거부.
@@ -157,7 +167,7 @@ export function attachSignaling(httpServer: HttpServer) {
       const result = rooms.join(
         socket.id,
         roomIdNorm,
-        payload.nickname.trim(),
+        nickname,
         role,
         channel,
         payload.peerId,
