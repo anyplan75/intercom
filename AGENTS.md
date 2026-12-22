@@ -20,7 +20,7 @@ npm run typecheck
 npm run build
 ```
 
-확인: `GET /health`, `POST /api/host`(호스트·총괄), `POST /api/join-token`(비밀번호 입장), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
+확인: `GET /health`, `POST /api/login`(이름·전화번호·비밀번호), `POST /api/login-join`(로그인 입장), `POST /api/host`(호스트·총괄), `POST /api/join-token`(비밀번호 입장), `GET /api/ice-config?joinToken=…`, 웹 `http://127.0.0.1:3000`
 - iOS: `cd apps/ios && xcodegen generate && open Intercom.xcodeproj` (상세 `apps/ios/README.md`)
 - Android: JDK17 + `ANDROID_HOME` 설정 후 `cd apps/android && ./gradlew :app:assembleDebug` (상세 `apps/android/README.md`)
 - TURN(선택): `.env`에 `TURN_*` 채운 뒤 `bash scripts/turn-up.sh` (`docker compose --profile turn`)
