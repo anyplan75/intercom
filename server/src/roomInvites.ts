@@ -106,18 +106,27 @@ function loadAllInvites(): void {
 }
 
 /**
- * 초대 비밀번호로 열린 방을 찾음.
- * 같은 비밀번호가 여러 방에 있으면 쓰지 않음(충돌).
+ * 초대 비밀번호로 열린 방 목록.
+ * 같은 비밀번호가 여러 방에 있으면 호출 쪽에서 고르게 함.
  */
-export function findRoomIdByInviteSecret(secret: string): string | null {
+export function findRoomIdsByInviteSecret(secret: string): string[] {
   const invite = secret.trim();
-  if (invite.length < 4) return null;
+  if (invite.length < 4) return [];
   loadAllInvites();
   const matches: string[] = [];
   for (const rec of memory.values()) {
     if (verifyRoomInvite(rec.roomId, invite)) matches.push(rec.roomId);
   }
-  if (matches.length === 1) return matches[0];
+  return matches.sort();
+}
+
+/**
+ * 초대 비밀번호로 열린 방을 찾음.
+ * 같은 비밀번호가 여러 방에 있으면 null (입장 API는 목록을 따로 줌).
+ */
+export function findRoomIdByInviteSecret(secret: string): string | null {
+  const matches = findRoomIdsByInviteSecret(secret);
+  if (matches.length === 1) return matches[0]!;
   return null;
 }
 
@@ -146,7 +155,7 @@ export function allocateRoomId(): string {
 export function generateInviteSecret(): string {
   for (let i = 0; i < 40; i += 1) {
     const secret = randomFromAlphabet(6);
-    if (!findRoomIdByInviteSecret(secret)) return secret;
+    if (findRoomIdsByInviteSecret(secret).length === 0) return secret;
   }
   return randomBytes(8).toString("hex");
 }
@@ -186,8 +195,8 @@ export function hostSetOrVerifyInvite(
 
   const existing = getRecord(rid);
   if (!existing) {
-    const taken = findRoomIdByInviteSecret(invite);
-    if (taken && taken !== rid) {
+    const taken = findRoomIdsByInviteSecret(invite).filter((id) => id !== rid);
+    if (taken.length > 0) {
       return {
         ok: false,
         code: "invite_taken",
