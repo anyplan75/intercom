@@ -55,6 +55,8 @@ enum IntercomRole: String, Codable, CaseIterable, Identifiable {
     var canControlTally: Bool { self == .lead }
     var isTallyTarget: Bool { self == .crew }
     var canSetVoiceAccess: Bool { self == .lead }
+    var canSetTransmitTarget: Bool { self == .lead || self == .mid || self == .team }
+    var canSetCrossAllow: Bool { self == .mid || self == .team || self == .crew }
 
     /// 오프라인 최소 폴백 — 서버 `GET /api/presets/macros` 가 권위
     var macros: [MacroId] {
@@ -227,6 +229,7 @@ enum ClientEvents {
     static let captionText = "caption:text"
     static let macroSend = "macro:send"
     static let transmitTargetSet = "transmit-target:set"
+    static let crossAllowSet = "cross-allow:set"
     static let voiceAccessSet = "voice-access:set"
     static let voiceClipEnqueue = "voice-clip:enqueue"
     static let voiceClipCancel = "voice-clip:cancel"
@@ -302,6 +305,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
     var peerId: String
     var socketId: String
     var nickname: String
+    var phone: String
     var role: IntercomRole
     var channel: ChannelId
     var muted: Bool
@@ -310,6 +314,12 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
     var isHost: Bool
     /// 총괄 송신 대상: all | lead | mid | team | crew | ops | guest
     var transmitTarget: String
+    /// 트리 송신 범위: directors | teams | members
+    var transmitScope: String
+    var transmitPeerIds: [String]
+    var transmitTeamSlots: [Int]
+    var crossAllowPeerIds: [String]
+    var transmitCustomized: Bool
     /// 게스트·상황실 음성 권한. 트리 음성 역할은 항상 voice
     var voiceAccess: VoiceAccess
     /// 가지 경로 (enterprise). mid="1", team="1.07", crew="1.07.03"
@@ -320,6 +330,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         peerId: String,
         socketId: String,
         nickname: String,
+        phone: String = "",
         role: IntercomRole,
         channel: ChannelId,
         muted: Bool,
@@ -327,6 +338,11 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         joinedAt: String,
         isHost: Bool,
         transmitTarget: String = "all",
+        transmitScope: String = "members",
+        transmitPeerIds: [String] = [],
+        transmitTeamSlots: [Int] = [],
+        crossAllowPeerIds: [String] = [],
+        transmitCustomized: Bool = false,
         voiceAccess: VoiceAccess = .voice,
         branchPath: String = "",
         parentPeerId: String? = nil
@@ -334,6 +350,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         self.peerId = peerId
         self.socketId = socketId
         self.nickname = nickname
+        self.phone = phone
         self.role = role
         self.channel = channel
         self.muted = muted
@@ -341,13 +358,20 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         self.joinedAt = joinedAt
         self.isHost = isHost
         self.transmitTarget = transmitTarget
+        self.transmitScope = transmitScope
+        self.transmitPeerIds = transmitPeerIds
+        self.transmitTeamSlots = transmitTeamSlots
+        self.crossAllowPeerIds = crossAllowPeerIds
+        self.transmitCustomized = transmitCustomized
         self.voiceAccess = role.isCrew ? .voice : voiceAccess
         self.branchPath = branchPath
         self.parentPeerId = parentPeerId
     }
 
     enum CodingKeys: String, CodingKey {
-        case peerId, socketId, nickname, role, channel, muted, tally, joinedAt, isHost, transmitTarget, voiceAccess, branchPath, parentPeerId
+        case peerId, socketId, nickname, phone, role, channel, muted, tally, joinedAt, isHost
+        case transmitTarget, transmitScope, transmitPeerIds, transmitTeamSlots, crossAllowPeerIds, transmitCustomized
+        case voiceAccess, branchPath, parentPeerId
     }
 
     init(from decoder: Decoder) throws {
@@ -355,6 +379,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         peerId = try c.decode(String.self, forKey: .peerId)
         socketId = try c.decode(String.self, forKey: .socketId)
         nickname = try c.decode(String.self, forKey: .nickname)
+        phone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
         role = IntercomRole.fromWire(try c.decode(String.self, forKey: .role))
         channel = ChannelId.fromWire(try c.decode(String.self, forKey: .channel))
         muted = try c.decode(Bool.self, forKey: .muted)
@@ -362,6 +387,11 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         joinedAt = try c.decode(String.self, forKey: .joinedAt)
         isHost = try c.decode(Bool.self, forKey: .isHost)
         transmitTarget = try c.decodeIfPresent(String.self, forKey: .transmitTarget) ?? "all"
+        transmitScope = try c.decodeIfPresent(String.self, forKey: .transmitScope) ?? (role == .lead ? "directors" : "members")
+        transmitPeerIds = try c.decodeIfPresent([String].self, forKey: .transmitPeerIds) ?? []
+        transmitTeamSlots = try c.decodeIfPresent([Int].self, forKey: .transmitTeamSlots) ?? []
+        crossAllowPeerIds = try c.decodeIfPresent([String].self, forKey: .crossAllowPeerIds) ?? []
+        transmitCustomized = try c.decodeIfPresent(Bool.self, forKey: .transmitCustomized) ?? false
         let rawAccess = try c.decodeIfPresent(String.self, forKey: .voiceAccess)
         if role.isCrew {
             voiceAccess = .voice
@@ -379,6 +409,7 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         try c.encode(peerId, forKey: .peerId)
         try c.encode(socketId, forKey: .socketId)
         try c.encode(nickname, forKey: .nickname)
+        try c.encode(phone, forKey: .phone)
         try c.encode(role.rawValue, forKey: .role)
         try c.encode(channel.rawValue, forKey: .channel)
         try c.encode(muted, forKey: .muted)
@@ -386,6 +417,11 @@ struct RoomParticipant: Codable, Identifiable, Hashable {
         try c.encode(joinedAt, forKey: .joinedAt)
         try c.encode(isHost, forKey: .isHost)
         try c.encode(transmitTarget, forKey: .transmitTarget)
+        try c.encode(transmitScope, forKey: .transmitScope)
+        try c.encode(transmitPeerIds, forKey: .transmitPeerIds)
+        try c.encode(transmitTeamSlots, forKey: .transmitTeamSlots)
+        try c.encode(crossAllowPeerIds, forKey: .crossAllowPeerIds)
+        try c.encode(transmitCustomized, forKey: .transmitCustomized)
         try c.encode(voiceAccess.rawValue, forKey: .voiceAccess)
         try c.encode(branchPath, forKey: .branchPath)
         try c.encodeIfPresent(parentPeerId, forKey: .parentPeerId)
@@ -426,6 +462,32 @@ struct JoinFormValues {
     var inviteSecret: String = ""
     var role: IntercomRole
     var channel: ChannelId
+    var phone: String = ""
+    var password: String = ""
+    var loginToken: String = ""
+}
+
+struct LoginResponse: Decodable {
+    let ok: Bool
+    let token: String?
+    let name: String?
+    let phone: String?
+    let message: String?
+}
+
+struct RosterMember: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var phone: String
+    var role: IntercomRole
+    var branchPath: String
+    var deptSlot: Int
+}
+
+struct RosterListResponse: Decodable {
+    let ok: Bool
+    let members: [RosterMember]?
+    let message: String?
 }
 
 struct JoinTokenRoomChoice: Decodable {

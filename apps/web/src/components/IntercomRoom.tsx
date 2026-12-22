@@ -6,6 +6,7 @@ import {
   canControlAllCall,
   canControlTally,
   canEnqueueVoice,
+  canSetCrossAllow,
   canSetTransmitTarget,
   canSetVoiceAccess,
   isOpsRole,
@@ -23,6 +24,7 @@ import { QrInviteModal } from "./QrInviteModal";
 import { SituationRoom } from "./SituationRoom";
 import { StageMonitor } from "./StageMonitor";
 import { TallyPanel } from "./TallyPanel";
+import { TeamRosterPanel } from "./TeamRosterPanel";
 import { TransmitTargetBar } from "./TransmitTargetBar";
 import { VoiceQueueBar } from "./VoiceQueueBar";
 
@@ -65,6 +67,9 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     macros,
     sendTextCaption,
     setTransmitTarget,
+    setTransmitScope,
+    setCrossAllow,
+    roleTreeEnabled,
     setVoiceAccess,
     voiceQueue,
     myQueuePosition,
@@ -73,6 +78,9 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     audioRefsBind,
     inviteSecret,
     isHostSession,
+    loginToken,
+    joinToken,
+    serverUrl,
   } = session;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -96,7 +104,8 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
 
   const canTally = canControlTally(self.role);
   const canAllCall = canControlAllCall(self.role);
-  const canTransmitTarget = canSetTransmitTarget(self.role);
+  const canTransmitTarget =
+    canSetTransmitTarget(self.role) || (roleTreeEnabled && canSetCrossAllow(self.role));
   const canVoiceAccess = canSetVoiceAccess(self.role);
   const canSpeak = canEnqueueVoice(self);
 
@@ -171,6 +180,19 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
       <div className="shrink-0">
         <ChannelTabs active={self.channel} onChange={setChannel} />
       </div>
+
+      {canTransmitTarget ? (
+        <div className="shrink-0">
+          <TransmitTargetBar
+            self={self}
+            participants={room.participants}
+            roleTree={roleTreeEnabled}
+            onLegacyChange={setTransmitTarget}
+            onScopeChange={setTransmitScope}
+            onCrossAllow={setCrossAllow}
+          />
+        </div>
+      ) : null}
 
       <VoiceQueueBar
         queue={voiceQueue}
@@ -252,6 +274,14 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
             <p className="mt-1.5 text-[11px] text-ink-muted">
               원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.
             </p>
+            <div className="mt-3">
+              <TeamRosterPanel
+                serverUrl={serverUrl}
+                loginToken={loginToken}
+                joinToken={joinToken}
+                role={self.role}
+              />
+            </div>
             <div className="mt-3 flex items-center gap-1 text-xs">
               <span className="mr-1 text-ink-muted">자막 크기</span>
               {(["sm", "md", "lg"] as const).map((size) => (
@@ -274,12 +304,6 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
               canControl
               onStart={startAllCall}
               onStop={stopAllCall}
-            />
-          ) : null}
-          {canTransmitTarget ? (
-            <TransmitTargetBar
-              value={self.transmitTarget || "all"}
-              onChange={setTransmitTarget}
             />
           ) : null}
           <div className="flex flex-wrap gap-2">

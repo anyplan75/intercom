@@ -140,6 +140,7 @@ fun RoomScreen(controller: IntercomController) {
         }
 
         ChannelTabs(active = me.channel, onChange = { controller.setChannel(it) })
+        TransmitScopeBar(controller = controller, me = me, participants = state.participants)
 
         Column(
             modifier = Modifier
@@ -195,6 +196,7 @@ fun RoomScreen(controller: IntercomController) {
                         color = InkMuted,
                         fontSize = 11.sp
                     )
+                    TeamRosterBar(controller = controller, me = me)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("자막 크기", color = InkMuted, fontSize = 12.sp)
                         Spacer(modifier = Modifier.width(8.dp))

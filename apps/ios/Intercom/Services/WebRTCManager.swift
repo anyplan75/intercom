@@ -29,6 +29,7 @@ final class WebRTCManager: NSObject, ObservableObject {
     private var selfPeerId: String?
     private var hostPeerId: String?
     private var allCallActive = false
+    private var roleTreeEnabled = false
     private var participants: [String: RoomParticipant] = [:]
     private var transmitEnabled = false
     private var localMuted = false
@@ -82,6 +83,11 @@ final class WebRTCManager: NSObject, ObservableObject {
     func setRoomMeta(hostPeerId: String?, allCallActive: Bool) {
         self.hostPeerId = hostPeerId
         self.allCallActive = allCallActive
+        applyChannelGating()
+    }
+
+    func setRoleTreeEnabled(_ on: Bool) {
+        roleTreeEnabled = on
         applyChannelGating()
     }
 
@@ -333,6 +339,14 @@ final class WebRTCManager: NSObject, ObservableObject {
         if !self.role.isCrew && self.voiceAccess != .voice { return false }
         if !remote.role.isCrew && remote.voiceAccess != .voice { return false }
         if allCallActive { return true }
+        if !MessageRouting.senderCanDeliver(
+            sender: remote,
+            receiver: self,
+            roleTree: roleTreeEnabled,
+            allCall: false
+        ) {
+            return false
+        }
         if self.channel == .ALL || remote.channel == .ALL { return true }
         return self.channel == remote.channel
     }

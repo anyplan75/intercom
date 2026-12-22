@@ -311,6 +311,7 @@ struct MacConsoleView: View {
     private var centerColumn: some View {
         VStack(spacing: 8) {
             channelMatrix
+            TransmitScopeBar()
             transmitRow
             captionLog
             if showMore { moreStrip }
@@ -543,19 +544,22 @@ struct MacConsoleView: View {
     }
 
     private var moreStrip: some View {
-        HStack {
-            Button(controller.listenMuted ? "소리 끔 ON" : "소리 끔(자막만)") {
-                controller.setListenMuted(!controller.listenMuted)
-            }
-            .buttonStyle(.plain)
-            Button("참가자") { showParticipants = true }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(controller.listenMuted ? "소리 끔 ON" : "소리 끔(자막만)") {
+                    controller.setListenMuted(!controller.listenMuted)
+                }
                 .buttonStyle(.plain)
-            if let note = statusNote {
-                Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(IntercomTheme.muted)
+                Button("참가자") { showParticipants = true }
+                    .buttonStyle(.plain)
+                if let note = statusNote {
+                    Text(note)
+                        .font(.caption2)
+                        .foregroundStyle(IntercomTheme.muted)
+                }
+                Spacer()
             }
-            Spacer()
+            TeamRosterBar()
         }
         .font(.caption)
         .padding(8)

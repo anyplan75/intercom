@@ -4,19 +4,27 @@ import {
   canControlAllCall,
   canControlTally,
   canReceiveVoice,
+  branchMidSlot,
+  canSetCrossAllow,
   canSetTransmitTarget,
   canSetVoiceAccess,
+  defaultTransmitScope,
   isCrewRole,
   isOpsRole,
   isRoleAllowed,
   matchesBranchVoice,
   matchesTransmitTarget,
   normalizeBranchPath,
+  normalizePeerIdList,
+  normalizeTeamSlots,
+  normalizeTransmitScope,
+  senderCanDeliver,
   type ChannelId,
   type IntercomRole,
   type RoomParticipant,
   type RoomState,
   type TallyState,
+  type TransmitScope,
   type TransmitTarget,
   type VoiceAccess,
 } from "@intercom/types";
@@ -47,14 +55,19 @@ function refreshHostFlags(room: RoomRecord): void {
   }
 }
 
+/** 다른 참가자에게 전화번호를 보내지 않음 */
+export function publicPeer(peer: RoomParticipant): RoomParticipant {
+  return { ...peer, phone: "" };
+}
+
 function toState(room: RoomRecord): RoomState {
   return {
     roomId: room.roomId,
     hostPeerId: room.hostPeerId,
     allCallActive: room.allCallActive,
-    participants: [...room.peers.values()].sort((a, b) =>
-      a.nickname.localeCompare(b.nickname, "ko"),
-    ),
+    participants: [...room.peers.values()]
+      .sort((a, b) => a.nickname.localeCompare(b.nickname, "ko"))
+      .map(publicPeer),
   };
 }
 
@@ -277,6 +290,56 @@ function needsTreePath(role: IntercomRole): boolean {
   return role === "mid" || role === "team" || role === "crew";
 }
 
+function defaultDirectorIds(room: RoomRecord, exceptPeerId?: string): string[] {
+  return [...room.peers.values()]
+    .filter((p) => p.role === "mid" && p.peerId !== exceptPeerId)
+    .map((p) => p.peerId);
+}
+
+function defaultTeamSlots(): number[] {
+  return [1, 2, 3, 4];
+}
+
+function defaultMemberIds(
+  room: RoomRecord,
+  sender: Pick<RoomParticipant, "peerId" | "branchPath">,
+): string[] {
+  const slot = branchMidSlot(sender.branchPath || "");
+  if (slot == null) return [];
+  return [...room.peers.values()]
+    .filter((p) => {
+      if (p.peerId === sender.peerId) return false;
+      if (p.role !== "crew" && p.role !== "team") return false;
+      return branchMidSlot(p.branchPath || "") === slot;
+    })
+    .map((p) => p.peerId);
+}
+
+function applyDefaultTransmit(room: RoomRecord, peer: RoomParticipant): void {
+  if (peer.transmitCustomized) return;
+  peer.transmitScope = defaultTransmitScope(peer.role);
+  if (peer.role === "lead") {
+    peer.transmitPeerIds = defaultDirectorIds(room, peer.peerId);
+    peer.transmitTeamSlots = defaultTeamSlots();
+    return;
+  }
+  if (peer.role === "mid" || peer.role === "team") {
+    peer.transmitPeerIds = defaultMemberIds(room, peer);
+    peer.transmitTeamSlots = [];
+    return;
+  }
+  peer.transmitPeerIds = [];
+  peer.transmitTeamSlots = [];
+}
+
+function adoptJoinedPeer(room: RoomRecord, joined: RoomParticipant): void {
+  for (const peer of room.peers.values()) {
+    if (peer.peerId === joined.peerId) continue;
+    if (peer.transmitCustomized) continue;
+    applyDefaultTransmit(room, peer);
+  }
+}
+
 function findMidForPath(room: RoomRecord, path: string): RoomParticipant | undefined {
   const mid = normalizeBranchPath(path).split(".")[0];
   if (!mid) return undefined;
@@ -338,6 +401,15 @@ class RoomStore {
     return this.rooms.get(roomId)?.peers.get(peerId);
   }
 
+  findByPhone(roomId: string, phone: string): RoomParticipant | undefined {
+    const room = this.rooms.get(roomId.trim().toUpperCase());
+    if (!room || !phone) return undefined;
+    for (const peer of room.peers.values()) {
+      if (peer.phone === phone) return peer;
+    }
+    return undefined;
+  }
+
   join(
     socketId: string,
     roomId: string,
@@ -347,6 +419,7 @@ class RoomStore {
     preferredPeerId?: string,
     preferredBranchPath?: string,
     preferredParentPeerId?: string,
+    phone?: string,
   ): JoinResult {
     const existing = this.getBySocket(socketId);
     if (existing) {
@@ -385,6 +458,7 @@ class RoomStore {
       peerId,
       socketId,
       nickname: nickname.trim(),
+      phone: (phone || prev?.phone || "").trim(),
       role,
       channel: assigned.channel,
       muted: false,
@@ -392,6 +466,15 @@ class RoomStore {
       joinedAt: prev?.joinedAt || new Date().toISOString(),
       isHost: false,
       transmitTarget: prev?.transmitTarget || "all",
+      transmitScope: prev?.transmitScope || defaultTransmitScope(role),
+      transmitPeerIds: prev?.transmitPeerIds ? [...prev.transmitPeerIds] : [],
+      transmitTeamSlots: prev?.transmitTeamSlots
+        ? [...prev.transmitTeamSlots]
+        : [],
+      crossAllowPeerIds: prev?.crossAllowPeerIds
+        ? [...prev.crossAllowPeerIds]
+        : [],
+      transmitCustomized: Boolean(prev?.transmitCustomized),
       voiceAccess: isCrewRole(role)
         ? "voice"
         : prev?.role === role
@@ -402,6 +485,8 @@ class RoomStore {
     };
 
     room.peers.set(peerId, peer);
+    applyDefaultTransmit(room, peer);
+    adoptJoinedPeer(room, peer);
     this.socketToPeer.set(socketId, { roomId: room.roomId, peerId });
     refreshHostFlags(room);
 
@@ -452,12 +537,82 @@ class RoomStore {
 
   setTransmitTarget(
     socketId: string,
-    target: TransmitTarget,
+    payload: {
+      target?: TransmitTarget;
+      scope?: TransmitScope;
+      peerIds?: string[];
+      teamSlots?: number[];
+    },
   ): RoomParticipant | { error: string } {
     const ctx = this.getBySocket(socketId);
     if (!ctx) return { error: "not_in_room" };
     if (!canSetTransmitTarget(ctx.peer.role)) return { error: "forbidden" };
-    ctx.peer.transmitTarget = target;
+    const tree = config.features.roleTree;
+    if (payload.target) ctx.peer.transmitTarget = payload.target;
+    if (!tree) {
+      if (!payload.target) return { error: "bad_target" };
+      return ctx.peer;
+    }
+    const scope =
+      payload.scope ||
+      (ctx.peer.role === "lead"
+        ? payload.target === "crew"
+          ? "teams"
+          : "directors"
+        : "members");
+    if (ctx.peer.role === "lead") {
+      if (scope !== "directors" && scope !== "teams") return { error: "bad_target" };
+    } else if (scope !== "members") {
+      return { error: "bad_target" };
+    }
+    ctx.peer.transmitScope = scope;
+    ctx.peer.transmitCustomized = true;
+    if (scope === "teams") {
+      ctx.peer.transmitTeamSlots = normalizeTeamSlots(payload.teamSlots);
+      ctx.peer.transmitPeerIds = [];
+    } else {
+      const allowed = new Set(
+        ctx.peer.role === "lead"
+          ? defaultDirectorIds(ctx.room, ctx.peer.peerId)
+          : defaultMemberIds(ctx.room, ctx.peer),
+      );
+      ctx.peer.transmitPeerIds = normalizePeerIdList(payload.peerIds).filter((id) =>
+        allowed.has(id),
+      );
+      if (ctx.peer.role === "lead") {
+        ctx.peer.transmitTeamSlots = defaultTeamSlots();
+      }
+    }
+    return ctx.peer;
+  }
+
+  setCrossAllow(
+    socketId: string,
+    targetPeerId: string,
+    allow: boolean,
+  ): RoomParticipant | { error: string } {
+    const ctx = this.getBySocket(socketId);
+    if (!ctx) return { error: "not_in_room" };
+    if (!config.features.roleTree) return { error: "forbidden" };
+    if (!canSetCrossAllow(ctx.peer.role)) return { error: "forbidden" };
+    const target = ctx.room.peers.get(targetPeerId);
+    if (!target) return { error: "missing_peer" };
+    const selfSlot = branchMidSlot(ctx.peer.branchPath || "");
+    const targetSlot = branchMidSlot(target.branchPath || "");
+    if (selfSlot == null || targetSlot == null || selfSlot === targetSlot) {
+      return { error: "bad_target" };
+    }
+    const midToCrew =
+      (ctx.peer.role === "mid" || ctx.peer.role === "team") &&
+      (target.role === "crew" || target.role === "team");
+    const crewToMid =
+      ctx.peer.role === "crew" &&
+      (target.role === "mid" || target.role === "team");
+    if (!midToCrew && !crewToMid) return { error: "bad_target" };
+    const next = new Set(ctx.peer.crossAllowPeerIds || []);
+    if (allow) next.add(target.peerId);
+    else next.delete(target.peerId);
+    ctx.peer.crossAllowPeerIds = [...next];
     return ctx.peer;
   }
 
@@ -500,6 +655,13 @@ class RoomStore {
       ) {
         // 상황실: 전 자막 미러 (송신 대상이 ops만이면 총괄이 ops 제외 시 막힘 → allCall 취급으로 통과)
         allow = true;
+      } else if (flags.roleTree) {
+        allow = senderCanDeliver(
+          ctx.peer,
+          peer,
+          true,
+          ctx.room.allCallActive,
+        );
       } else if (!matchesTransmitTarget(ctx.peer, peer.role, ctx.room.allCallActive)) {
         allow = false;
       } else if (
@@ -545,8 +707,12 @@ class RoomStore {
     for (const peer of room.peers.values()) {
       if (peer.peerId === sender.peerId) continue;
       if (!canReceiveVoice(sender, peer)) continue;
-      if (!matchesTransmitTarget(sender, peer.role, room.allCallActive)) continue;
-      if (!matchesBranchVoice(sender, peer, flags.roleTree)) continue;
+      if (flags.roleTree) {
+        if (!senderCanDeliver(sender, peer, true, room.allCallActive)) continue;
+      } else {
+        if (!matchesTransmitTarget(sender, peer.role, room.allCallActive)) continue;
+        if (!matchesBranchVoice(sender, peer, flags.roleTree)) continue;
+      }
       if (!room.allCallActive) {
         if (
           sender.channel !== "ALL" &&

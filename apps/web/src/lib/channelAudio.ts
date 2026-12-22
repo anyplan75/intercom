@@ -2,15 +2,21 @@ import {
   canReceiveVoice,
   matchesBranchVoice,
   matchesTransmitTarget,
+  senderCanDeliver,
   type ChannelId,
   type RoomParticipant,
 } from "@intercom/types";
 
-/** ALL-CALL · 채널 · 가지 · 총괄 송신 대상 · 게스트 음성권한 */
+/** ALL-CALL · 채널 · 역할 송신 범위 · 게스트 음성권한 */
 export function shouldHearPeer(
   self: Pick<
     RoomParticipant,
-    "channel" | "peerId" | "role" | "voiceAccess" | "branchPath"
+    | "channel"
+    | "peerId"
+    | "role"
+    | "voiceAccess"
+    | "branchPath"
+    | "crossAllowPeerIds"
   >,
   remote: Pick<
     RoomParticipant,
@@ -19,8 +25,12 @@ export function shouldHearPeer(
     | "muted"
     | "role"
     | "transmitTarget"
+    | "transmitScope"
+    | "transmitPeerIds"
+    | "transmitTeamSlots"
     | "voiceAccess"
     | "branchPath"
+    | "crossAllowPeerIds"
   >,
   allCallActive: boolean,
   roleTreeEnabled = false,
@@ -30,9 +40,12 @@ export function shouldHearPeer(
   if (!canReceiveVoice(remote, self)) return false;
   if (allCallActive) return true;
 
-  // 총괄이 말한 경우: 내 역할이 송신 대상에 포함돼야 함
-  if (!matchesTransmitTarget(remote, self.role, false)) return false;
-  if (!matchesBranchVoice(remote, self, roleTreeEnabled)) return false;
+  if (roleTreeEnabled) {
+    if (!senderCanDeliver(remote, self, true, false)) return false;
+  } else {
+    if (!matchesTransmitTarget(remote, self.role, false)) return false;
+    if (!matchesBranchVoice(remote, self, roleTreeEnabled)) return false;
+  }
 
   if (self.channel === "ALL" || remote.channel === "ALL") return true;
   return self.channel === remote.channel;
