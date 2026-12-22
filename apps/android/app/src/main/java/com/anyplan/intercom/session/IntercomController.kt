@@ -394,14 +394,17 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         }
         signaling.onAllCallStopped = { applyRoom(it) }
         signaling.onCaption = { line ->
-            // 내 자막은 로컬에서 이미 표시 — 서버 에코 중복 방지
-            if (line.fromPeerId == _self.value?.peerId) {
-                if (!line.interim) _interimCaption.value = ""
-            } else if (line.interim) {
-                val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
-                _captions.value = without + line
-            } else {
-                pushFinal(line)
+            // NDI 앱끼리 표시 위치를 맞추는 자막. 지시 화면에는 안 띄움.
+            if (!line.text.trim().startsWith("NDI표시:")) {
+                // 내 자막은 로컬에서 이미 표시 — 서버 에코 중복 방지
+                if (line.fromPeerId == _self.value?.peerId) {
+                    if (!line.interim) _interimCaption.value = ""
+                } else if (line.interim) {
+                    val without = _captions.value.filterNot { it.interim && it.fromPeerId == line.fromPeerId }
+                    _captions.value = without + line
+                } else {
+                    pushFinal(line)
+                }
             }
         }
         signaling.onMacro = { from, nick, label ->
