@@ -546,12 +546,16 @@ struct MacConsoleView: View {
     private var moreStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
+                Text("설정")
+                    .font(.subheadline.weight(.semibold))
                 Button(controller.listenMuted ? "소리 끔 ON" : "소리 끔(자막만)") {
                     controller.setListenMuted(!controller.listenMuted)
                 }
                 .buttonStyle(.plain)
+                .font(.caption)
                 Button("참가자") { showParticipants = true }
                     .buttonStyle(.plain)
+                    .font(.caption)
                 if let note = statusNote {
                     Text(note)
                         .font(.caption2)
@@ -559,9 +563,11 @@ struct MacConsoleView: View {
                 }
                 Spacer()
             }
-            TeamRosterBar()
+            ScrollView {
+                TeamRosterBar()
+            }
+            .frame(maxHeight: 360)
         }
-        .font(.caption)
         .padding(8)
         .background(card)
         .clipShape(RoundedRectangle(cornerRadius: 8))

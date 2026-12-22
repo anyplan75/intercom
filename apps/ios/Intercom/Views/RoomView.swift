@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct RoomView: View {
     @EnvironmentObject private var controller: IntercomController
@@ -82,7 +85,7 @@ struct RoomView: View {
             ConnectionBadgeView(badge: controller.webrtc.overallBadge)
             Button("모니터") { showStageMonitor = true }
                 .buttonStyle(SecondaryButtonStyle())
-            Button(showMore ? "닫기" : "기타") { showMore.toggle() }
+            Button(showMore ? "닫기" : "설정") { showMore.toggle() }
                 .buttonStyle(SecondaryButtonStyle())
             Button("나가기") { controller.leave() }
                 .buttonStyle(SecondaryButtonStyle())
@@ -136,7 +139,13 @@ struct RoomView: View {
                 Text("원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
-                TeamRosterBar()
+                if UIDevice.current.userInterfaceIdiom != .phone {
+                    TeamRosterBar()
+                } else {
+                    Text("팀 구성은 맥·윈도우 데스크톱의 설정에서 합니다. 폰에서는 로그인만 합니다.")
+                        .font(.caption2)
+                        .foregroundStyle(IntercomTheme.muted)
+                }
                 HStack(spacing: 4) {
                     Text("자막 크기")
                         .font(.caption)

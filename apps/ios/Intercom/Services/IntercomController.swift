@@ -682,10 +682,10 @@ final class IntercomController: ObservableObject {
         }
     }
 
-    func saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int) async {
-        guard let values = joinValues, let token = joinToken, !loginToken.isEmpty else { return }
+    func saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int) async -> Bool {
+        guard let values = joinValues, let token = joinToken, !loginToken.isEmpty else { return false }
         let base = values.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/api/roster") else { return }
+        guard let url = URL(string: "\(base)/api/roster") else { return false }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -706,12 +706,14 @@ final class IntercomController: ObservableObject {
             let decoded = try JSONDecoder().decode(RosterListResponse.self, from: data)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 rosterNote = decoded.message ?? "구성원을 저장하지 못했습니다"
-                return
+                return false
             }
             rosterMembers = decoded.members ?? []
             rosterNote = nil
+            return true
         } catch {
             rosterNote = error.localizedDescription
+            return false
         }
     }
 

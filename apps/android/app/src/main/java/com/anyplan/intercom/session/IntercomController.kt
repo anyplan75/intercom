@@ -651,19 +651,17 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { loadRoster() }
     }
 
-    fun saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int) {
-        viewModelScope.launch {
-            val values = joinValues ?: return@launch
-            val token = joinToken ?: return@launch
-            withContext(Dispatchers.IO) {
-                val payload = JSONObject()
-                    .put("name", name.trim())
-                    .put("phone", phone.filter { it.isDigit() })
-                    .put("role", role.wire)
-                    .put("deptSlot", deptSlot)
-                if (password.trim().isNotEmpty()) payload.put("password", password.trim())
-                rosterRequest(values.serverUrl, token, "POST", "/api/roster", payload)
-            }
+    suspend fun saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int): Boolean {
+        val values = joinValues ?: return false
+        val token = joinToken ?: return false
+        return withContext(Dispatchers.IO) {
+            val payload = JSONObject()
+                .put("name", name.trim())
+                .put("phone", phone.filter { it.isDigit() })
+                .put("role", role.wire)
+                .put("deptSlot", deptSlot)
+            if (password.trim().isNotEmpty()) payload.put("password", password.trim())
+            rosterRequest(values.serverUrl, token, "POST", "/api/roster", payload)
         }
     }
 
@@ -697,8 +695,8 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         method: String,
         path: String,
         payload: JSONObject?
-    ) {
-        if (loginToken.isBlank()) return
+    ): Boolean {
+        if (loginToken.isBlank()) return false
         val builder = Request.Builder()
             .url("${serverUrl.trimEnd('/')}$path")
             .header("x-login-token", loginToken)
@@ -710,7 +708,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             val obj = runCatching { JSONObject(text) }.getOrNull()
             if (!resp.isSuccessful || obj == null) {
                 _rosterNote.value = obj?.optString("message") ?: "팀 구성을 처리하지 못했습니다"
-                return
+                return false
             }
             val arr = obj.optJSONArray("members")
             val list = mutableListOf<com.anyplan.intercom.model.RosterMember>()
@@ -731,6 +729,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             }
             _rosterMembers.value = list
             _rosterNote.value = null
+            return true
         }
     }
 
