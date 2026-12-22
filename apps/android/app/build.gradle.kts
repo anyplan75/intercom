@@ -14,8 +14,8 @@ android {
         applicationId = "com.anyplan.intercom"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1.5"
+        versionCode = 10
+        versionName = "0.1.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         // local.properties / -Pintercom.signaling.url (UI 비노출). 소스 하드코딩 금지.
