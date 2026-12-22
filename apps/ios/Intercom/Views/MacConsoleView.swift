@@ -424,30 +424,7 @@ struct MacConsoleView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
-                        if !controller.interimCaption.isEmpty,
-                           captionVisible(controller.selfPeer?.channel ?? .ALL) {
-                            captionRow(
-                                id: "interim",
-                                at: Date(),
-                                channel: controller.selfPeer?.channel ?? .ALL,
-                                speaker: "나",
-                                text: controller.interimCaption,
-                                interim: true
-                            )
-                        }
-                        ForEach(controller.captions.filter(\.interim)) { line in
-                            let channel = captionChannels[line.id] ?? channelFor(peerId: line.fromPeerId)
-                            if captionVisible(channel) {
-                                captionRow(
-                                    id: line.id,
-                                    at: parseDate(line.at),
-                                    channel: channel,
-                                    speaker: line.nickname,
-                                    text: line.text,
-                                    interim: true
-                                )
-                            }
-                        }
+                        // 위=오래된 것, 아래=최신
                         ForEach(visibleCaptions) { line in
                             captionRow(
                                 id: line.id,
@@ -460,12 +437,52 @@ struct MacConsoleView: View {
                             .id(line.id)
                             .onTapGesture { pinnedCaptionId = line.id }
                         }
+                        ForEach(controller.captions.filter(\.interim)) { line in
+                            let channel = captionChannels[line.id] ?? channelFor(peerId: line.fromPeerId)
+                            if captionVisible(channel) {
+                                captionRow(
+                                    id: line.id,
+                                    at: parseDate(line.at),
+                                    channel: channel,
+                                    speaker: line.nickname,
+                                    text: line.text,
+                                    interim: true
+                                )
+                                .id(line.id)
+                            }
+                        }
+                        if !controller.interimCaption.isEmpty,
+                           captionVisible(controller.selfPeer?.channel ?? .ALL) {
+                            captionRow(
+                                id: "interim",
+                                at: Date(),
+                                channel: controller.selfPeer?.channel ?? .ALL,
+                                speaker: "나",
+                                text: controller.interimCaption,
+                                interim: true
+                            )
+                            .id("interim")
+                        }
+                        Color.clear.frame(height: 1).id("caption-bottom")
                     }
                 }
                 .onChange(of: controller.captions.count) { _ in
-                    guard autoScroll, pinnedCaptionId == nil, let first = visibleCaptions.first else { return }
-                    proxy.scrollTo(first.id, anchor: .top)
+                    guard autoScroll, pinnedCaptionId == nil else { return }
+                    proxy.scrollTo("caption-bottom", anchor: .bottom)
                 }
+                .onChange(of: controller.interimCaption) { _ in
+                    guard autoScroll, pinnedCaptionId == nil else { return }
+                    proxy.scrollTo("caption-bottom", anchor: .bottom)
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("메시지 입력", text: $controller.textCaptionDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { controller.sendTextCaption() }
+                Button("전송") { controller.sendTextCaption() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .disabled(controller.textCaptionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(10)
@@ -476,7 +493,8 @@ struct MacConsoleView: View {
     }
 
     private var visibleCaptions: [CaptionLine] {
-        let finals = controller.captions.filter { !$0.interim }.reversed()
+        // 오래된 → 최신 (reverse 없음)
+        let finals = controller.captions.filter { !$0.interim }
         return finals.filter { line in
             if let pinnedCaptionId, line.id != pinnedCaptionId { return false }
             let ch = captionChannels[line.id] ?? channelFor(peerId: line.fromPeerId)

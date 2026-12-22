@@ -272,40 +272,52 @@ struct CaptionPanel: View {
                 }
             }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    // 최신 자막이 위
-                    if !controller.interimCaption.isEmpty {
-                        Text("나: \(controller.interimCaption)")
-                            .font(.system(size: controller.captionSize.fontSize).italic())
-                            .foregroundStyle(Color.cyan.opacity(0.9))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        // 위=오래된 것, 아래=최신
+                        ForEach(Array(controller.captions.filter { !$0.interim }.suffix(30))) { line in
+                            Text("\(line.nickname): \(line.text)")
+                                .font(.system(size: controller.captionSize.fontSize))
+                                .foregroundStyle(IntercomTheme.text)
+                                .id(line.id)
+                        }
+                        ForEach(controller.captions.filter(\.interim)) { line in
+                            Text("\(line.nickname): \(line.text)")
+                                .font(.system(size: controller.captionSize.fontSize).italic())
+                                .foregroundStyle(IntercomTheme.muted)
+                                .id(line.id)
+                        }
+                        if !controller.interimCaption.isEmpty {
+                            Text("나: \(controller.interimCaption)")
+                                .font(.system(size: controller.captionSize.fontSize).italic())
+                                .foregroundStyle(Color.cyan.opacity(0.9))
+                                .id("local-interim")
+                        }
+                        Color.clear.frame(height: 1).id("caption-bottom")
                     }
-                    ForEach(controller.captions.filter(\.interim)) { line in
-                        Text("\(line.nickname): \(line.text)")
-                            .font(.system(size: controller.captionSize.fontSize).italic())
-                            .foregroundStyle(IntercomTheme.muted)
-                    }
-                    ForEach(Array(controller.captions.filter { !$0.interim }.suffix(30).reversed())) { line in
-                        Text("\(line.nickname): \(line.text)")
-                            .font(.system(size: controller.captionSize.fontSize))
-                            .foregroundStyle(IntercomTheme.text)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxHeight: fillHeight ? .infinity : 140)
+                .onChange(of: controller.captions.count) { _ in
+                    proxy.scrollTo("caption-bottom", anchor: .bottom)
+                }
+                .onChange(of: controller.interimCaption) { _ in
+                    proxy.scrollTo("caption-bottom", anchor: .bottom)
+                }
             }
-            .frame(maxHeight: fillHeight ? .infinity : 140)
 
-            if controller.speech.requiresTextFallback {
-                HStack {
-                    TextField("음성 인식 미지원 — 텍스트 자막", text: $controller.textCaptionDraft)
-                        .padding(10)
-                        .background(IntercomTheme.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    Button("전송") { controller.sendTextCaption() }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
-            } else {
-                Text("PTT·핸즈프리 송신 중에만 음성 자막(ko-KR)")
+            HStack {
+                TextField("메시지 입력", text: $controller.textCaptionDraft)
+                    .padding(10)
+                    .background(IntercomTheme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .onSubmit { controller.sendTextCaption() }
+                Button("전송") { controller.sendTextCaption() }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            if !controller.speech.requiresTextFallback {
+                Text("PTT·핸즈프리로 말하거나, 위에서 타이핑해 보내세요")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
             }

@@ -184,7 +184,7 @@ struct RoomView: View {
         if controller.muted { return "전체 뮤트" }
         if controller.handsFree { return "핸즈프리" }
         if controller.pttHeld { return "PTT ON" }
-        return "대기"
+        return "대화 대기"
     }
 
     private var tallyBackground: Color {

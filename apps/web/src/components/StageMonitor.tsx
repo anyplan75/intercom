@@ -8,7 +8,7 @@ import {
 } from "@intercom/types";
 import type { CaptionLine } from "@/hooks/useIntercomSession";
 
-/** 전체 화면 스테이지 모니터 — 자막 초대형 */
+/** 전체 화면 스테이지 모니터 — 자막 초대형 (항상 최신) */
 export function StageMonitor({
   open,
   onClose,
@@ -27,17 +27,29 @@ export function StageMonitor({
 }) {
   if (!open) return null;
 
-  const finals = [...captions.filter((c) => !c.interim)].slice(-12).reverse();
+  // 오래된 → 최신. 하단 목록은 최근 4줄.
+  const finalsOldestFirst = [...captions.filter((c) => !c.interim)].slice(-12);
+  const recent = finalsOldestFirst.slice(-4);
+  const lastFinal = finalsOldestFirst[finalsOldestFirst.length - 1];
+  const remoteInterim = captions.filter((c) => c.interim).at(-1);
+
   const latest = interimCaption
     ? { nickname: "나", role: interimRole, text: interimCaption, interim: true }
-    : finals[0]
+    : remoteInterim
       ? {
-          nickname: finals[0].nickname,
-          role: finals[0].role,
-          text: finals[0].text,
-          interim: false,
+          nickname: remoteInterim.nickname,
+          role: remoteInterim.role,
+          text: remoteInterim.text,
+          interim: true,
         }
-      : null;
+      : lastFinal
+        ? {
+            nickname: lastFinal.nickname,
+            role: lastFinal.role,
+            text: lastFinal.text,
+            interim: false,
+          }
+        : null;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#050608] text-white">
@@ -85,7 +97,7 @@ export function StageMonitor({
 
       <div className="shrink-0 border-t border-white/10 px-4 py-3">
         <ul className="mx-auto flex max-w-5xl flex-col gap-1.5">
-          {finals.slice(0, 4).map((line) => (
+          {recent.map((line) => (
             <li
               key={line.id}
               className="truncate text-lg font-medium"
