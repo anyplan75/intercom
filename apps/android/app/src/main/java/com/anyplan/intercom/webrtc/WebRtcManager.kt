@@ -61,6 +61,7 @@ class WebRtcManager(context: Context) {
     private var selfPeerId: String? = null
     private var hostPeerId: String? = null
     private var allCallActive = false
+    private var roleTreeEnabled = false
     private var participants: Map<String, RoomParticipant> = emptyMap()
     private var transmitEnabled = false
     private var localMuted = false
@@ -125,6 +126,11 @@ class WebRtcManager(context: Context) {
     fun setRoomMeta(hostPeerId: String?, allCallActive: Boolean) {
         this.hostPeerId = hostPeerId
         this.allCallActive = allCallActive
+        applyChannelGating()
+    }
+
+    fun setRoleTreeEnabled(on: Boolean) {
+        roleTreeEnabled = on
         applyChannelGating()
     }
 
@@ -329,6 +335,15 @@ class WebRtcManager(context: Context) {
         if (!self.role.isCrew && self.voiceAccess != VoiceAccess.VOICE) return false
         if (!remote.role.isCrew && remote.voiceAccess != VoiceAccess.VOICE) return false
         if (allCallActive) return true
+        if (!com.anyplan.intercom.model.MessageRouting.senderCanDeliver(
+                sender = remote,
+                receiver = self,
+                roleTree = roleTreeEnabled,
+                allCall = false
+            )
+        ) {
+            return false
+        }
         if (self.channel == ChannelId.ALL || remote.channel == ChannelId.ALL) return true
         return self.channel == remote.channel
     }

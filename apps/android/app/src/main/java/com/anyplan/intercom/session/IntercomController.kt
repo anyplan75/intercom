@@ -125,6 +125,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _isHostSession = MutableStateFlow(false)
     val isHostSession: StateFlow<Boolean> = _isHostSession.asStateFlow()
 
+    private val _roleTreeEnabled = MutableStateFlow(false)
+    val roleTreeEnabled: StateFlow<Boolean> = _roleTreeEnabled.asStateFlow()
+
+    private val _rosterMembers = MutableStateFlow<List<com.anyplan.intercom.model.RosterMember>>(emptyList())
+    val rosterMembers: StateFlow<List<com.anyplan.intercom.model.RosterMember>> = _rosterMembers.asStateFlow()
+
+    private val _rosterNote = MutableStateFlow<String?>(null)
+    val rosterNote: StateFlow<String?> = _rosterNote.asStateFlow()
+
     val routeLabel = audio.routeLabel
     val micLevel = webrtc.micLevel
     val overallBadge = webrtc.overallBadge
@@ -133,6 +142,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     private var joinValues: JoinFormValues? = null
     private var joinToken: String? = null
+    private var loginToken: String = ""
     private var networkJob: Job? = null
     private var flashJob: Job? = null
 
@@ -189,14 +199,17 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 IntercomForegroundService.start(getApplication())
                 speech.prepare()
 
+                val login = mintLogin(values.serverUrl, values.nickname, values.phone, values.password)
+                loginToken = login.first
+                val named = values.copy(nickname = login.second, loginToken = login.first)
                 val minted = mintJoinToken(
-                    values.serverUrl,
-                    values.roomId,
-                    values.inviteSecret,
-                    values.entryMode
+                    named.serverUrl,
+                    named.roomId,
+                    named.inviteSecret,
+                    named.entryMode
                 )
                 val roomId = minted.roomId
-                val stored = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+                val stored = named.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
                 joinValues = stored
                 _inviteSecret.value = minted.inviteSecret
                 _isHostSession.value = values.entryMode == EntryMode.HOST
@@ -205,12 +218,15 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 }
                 val token = minted.token
                 joinToken = token
-                val ice = fetchIceConfig(values.serverUrl, peerId, token, roomId)
+                val ice = fetchIceConfig(named.serverUrl, peerId, token, roomId)
                 webrtc.applyIceConfig(ice)
                 webrtc.prepareLocalAudio()
                 webrtc.setSelf(peerId)
+                val tree = fetchRoleTree(named.serverUrl)
+                _roleTreeEnabled.value = tree
+                webrtc.setRoleTreeEnabled(tree)
 
-                signaling.connect(values.serverUrl)
+                signaling.connect(named.serverUrl)
                 waitConnected()
 
                 val (self, room) = signaling.join(
@@ -219,7 +235,8 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                     role = values.role,
                     channel = values.channel,
                     peerId = peerId,
-                    joinToken = token
+                    joinToken = token,
+                    loginToken = loginToken
                 )
                 _self.value = self
                 applyRoom(room)
@@ -249,7 +266,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         IntercomForegroundService.stop(getApplication())
         _joined.value = false
         _isHostSession.value = false
+        _roleTreeEnabled.value = false
+        webrtc.setRoleTreeEnabled(false)
         _inviteSecret.value = ""
+        loginToken = ""
+        _rosterMembers.value = emptyList()
+        _rosterNote.value = null
         _self.value = null
         _room.value = null
         _captions.value = emptyList()
@@ -271,6 +293,40 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     fun startAllCall() = signaling.startAllCall()
     fun stopAllCall() = signaling.stopAllCall()
+
+    fun setTransmitTarget(target: String) {
+        signaling.setTransmitTarget(target)
+        _self.value = _self.value?.copy(transmitTarget = target, transmitCustomized = true)
+    }
+
+    fun setTransmitScope(scope: String, peerIds: List<String>? = null, teamSlots: List<Int>? = null) {
+        signaling.setTransmitScope(scope, peerIds, teamSlots)
+        val me = _self.value ?: return
+        val next = me.copy(
+            transmitScope = scope,
+            transmitPeerIds = peerIds ?: me.transmitPeerIds,
+            transmitTeamSlots = teamSlots ?: me.transmitTeamSlots,
+            transmitCustomized = true
+        )
+        _self.value = next
+        val room = _room.value ?: return
+        val participants = room.participants.map { if (it.peerId == next.peerId) next else it }
+        _room.value = room.copy(participants = participants)
+        webrtc.setParticipants(participants)
+    }
+
+    fun setCrossAllow(peerId: String, allow: Boolean) {
+        signaling.setCrossAllow(peerId, allow)
+        val me = _self.value ?: return
+        val ids = me.crossAllowPeerIds.toMutableSet()
+        if (allow) ids.add(peerId) else ids.remove(peerId)
+        val next = me.copy(crossAllowPeerIds = ids.toList())
+        _self.value = next
+        val room = _room.value ?: return
+        val participants = room.participants.map { if (it.peerId == next.peerId) next else it }
+        _room.value = room.copy(participants = participants)
+        webrtc.setParticipants(participants)
+    }
 
     fun setHandsFree(on: Boolean) {
         _handsFree.value = on
@@ -450,6 +506,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private suspend fun rejoin() {
         val values = joinValues ?: return
         try {
+            if (loginToken.isBlank() && values.password.isNotBlank()) {
+                val login = mintLogin(values.serverUrl, values.nickname, values.phone, values.password)
+                loginToken = login.first
+            }
             val minted = mintJoinToken(
                 values.serverUrl,
                 values.roomId,
@@ -460,6 +520,9 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             joinValues = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
             val token = minted.token
             joinToken = token
+            val tree = fetchRoleTree(values.serverUrl)
+            _roleTreeEnabled.value = tree
+            webrtc.setRoleTreeEnabled(tree)
             if (!signaling.isConnected) {
                 signaling.connect(values.serverUrl)
                 waitConnected()
@@ -471,7 +534,8 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 role = values.role,
                 channel = channel,
                 peerId = peerId,
-                joinToken = token
+                joinToken = token,
+                loginToken = loginToken
             )
             _self.value = self
             applyRoom(room)
@@ -485,6 +549,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         _room.value = state
         state.participants.firstOrNull { it.peerId == peerId }?.let { _self.value = it }
         webrtc.setRoomMeta(state.hostPeerId, state.allCallActive)
+        webrtc.setRoleTreeEnabled(_roleTreeEnabled.value)
         webrtc.syncPeers(state.participants)
     }
 
@@ -557,6 +622,118 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     private data class MintedJoin(val token: String, val roomId: String, val inviteSecret: String)
 
+    private suspend fun mintLogin(
+        serverUrl: String,
+        name: String,
+        phone: String,
+        password: String
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
+        val base = serverUrl.trimEnd('/')
+        val digits = phone.filter { it.isDigit() }
+        val payload = JSONObject()
+            .put("name", name.trim())
+            .put("phone", digits)
+            .put("password", password.trim())
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder().url("$base/api/login").post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
+                error(obj?.optString("message") ?: "이름·전화번호·비밀번호를 확인하세요")
+            }
+            val token = obj.optString("token").ifBlank { error("로그인 토큰이 비어 있습니다") }
+            token to obj.optString("name").ifBlank { name.trim() }
+        }
+    }
+
+    fun refreshRoster() {
+        viewModelScope.launch { loadRoster() }
+    }
+
+    fun saveRosterMember(name: String, phone: String, password: String, role: IntercomRole, deptSlot: Int) {
+        viewModelScope.launch {
+            val values = joinValues ?: return@launch
+            val token = joinToken ?: return@launch
+            withContext(Dispatchers.IO) {
+                val payload = JSONObject()
+                    .put("name", name.trim())
+                    .put("phone", phone.filter { it.isDigit() })
+                    .put("role", role.wire)
+                    .put("deptSlot", deptSlot)
+                if (password.trim().isNotEmpty()) payload.put("password", password.trim())
+                rosterRequest(values.serverUrl, token, "POST", "/api/roster", payload)
+            }
+        }
+    }
+
+    fun removeRosterMember(id: String) {
+        viewModelScope.launch {
+            val values = joinValues ?: return@launch
+            val token = joinToken ?: return@launch
+            withContext(Dispatchers.IO) {
+                rosterRequest(
+                    values.serverUrl,
+                    token,
+                    "POST",
+                    "/api/roster/remove",
+                    JSONObject().put("id", id)
+                )
+            }
+        }
+    }
+
+    private suspend fun loadRoster() {
+        val values = joinValues ?: return
+        val token = joinToken ?: return
+        withContext(Dispatchers.IO) {
+            rosterRequest(values.serverUrl, token, "GET", "/api/roster", null)
+        }
+    }
+
+    private fun rosterRequest(
+        serverUrl: String,
+        joinTok: String,
+        method: String,
+        path: String,
+        payload: JSONObject?
+    ) {
+        if (loginToken.isBlank()) return
+        val builder = Request.Builder()
+            .url("${serverUrl.trimEnd('/')}$path")
+            .header("x-login-token", loginToken)
+            .header("x-join-token", joinTok)
+        if (method == "GET") builder.get()
+        else builder.post((payload ?: JSONObject()).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        http.newCall(builder.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null) {
+                _rosterNote.value = obj?.optString("message") ?: "팀 구성을 처리하지 못했습니다"
+                return
+            }
+            val arr = obj.optJSONArray("members")
+            val list = mutableListOf<com.anyplan.intercom.model.RosterMember>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    list.add(
+                        com.anyplan.intercom.model.RosterMember(
+                            id = m.optString("id"),
+                            name = m.optString("name"),
+                            phone = m.optString("phone"),
+                            role = IntercomRole.fromWire(m.optString("role")),
+                            branchPath = m.optString("branchPath"),
+                            deptSlot = m.optInt("deptSlot")
+                        )
+                    )
+                }
+            }
+            _rosterMembers.value = list
+            _rosterNote.value = null
+        }
+    }
+
     private suspend fun mintJoinToken(
         serverUrl: String,
         roomId: String,
@@ -602,6 +779,21 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
             MintedJoin(token, resolvedRoom, resolvedSecret)
         }
     }
+
+    private suspend fun fetchRoleTree(serverUrl: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = "${serverUrl.trimEnd('/')}/api/features"
+                val req = Request.Builder().url(url).get().build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val body = resp.body?.string().orEmpty()
+                    JSONObject(body).optBoolean("roleTree", false)
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     private suspend fun fetchIceConfig(
         serverUrl: String,

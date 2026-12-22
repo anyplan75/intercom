@@ -9,8 +9,10 @@ import {
   coerceRoleForFeatures,
   normalizeChannel,
   normalizeRole,
+  normalizeTransmitScope,
   normalizeTransmitTarget,
   normalizeVoiceAccess,
+  senderCanDeliver,
   type CallPingPayload,
   type CaptionTextPayload,
   type ChannelSetPayload,
@@ -21,6 +23,7 @@ import {
   type SignalIcePayload,
   type SignalOfferPayload,
   type TallySetPayload,
+  type CrossAllowSetPayload,
   type TransmitTargetSetPayload,
   type VoiceAccessSetPayload,
   type VoiceClipCancelPayload,
@@ -34,9 +37,11 @@ import {
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { verifyJoinToken } from "./joinToken";
+import { verifyLoginToken } from "./accounts";
+import { findRosterByPhone, listRoster } from "./roster";
 import { KNOWN_MACRO_IDS, macroLabel } from "./presets";
 import { clearRoomInvite } from "./roomInvites";
-import { rooms } from "./rooms";
+import { publicPeer, rooms } from "./rooms";
 import { voiceQueue } from "./voiceQueue";
 
 function afterPeerLeft(roomId: string, participantCount: number): void {
@@ -99,7 +104,7 @@ export function attachSignaling(httpServer: HttpServer) {
 
   io.on("connection", (socket) => {
     socket.on(ClientEvents.roomJoin, (payload: RoomJoinPayload, ack?) => {
-      if (!payload?.roomId?.trim() || !payload?.nickname?.trim()) {
+      if (!payload?.roomId?.trim() || (!payload?.loginToken && !payload?.nickname?.trim())) {
         fail(socket, ack, "bad_join", "roomId와 nickname이 필요합니다");
         return;
       }
@@ -112,6 +117,36 @@ export function attachSignaling(httpServer: HttpServer) {
       // 상황실: 관리자 발급 링크(via=ops)만. 일반 티켓으로 ops 선택 불가.
       // 게스트: 제품에서 제거 — 입장 거부.
       let rawRole = normalizeRole(payload.role);
+      let nickname = payload.nickname.trim();
+      let phone = "";
+      let branchHint = payload.branchPath;
+      if (payload.loginToken) {
+        const login = verifyLoginToken(payload.loginToken);
+        if (!login.ok) {
+          fail(socket, ack, login.code, login.message);
+          return;
+        }
+        nickname = login.claims.name;
+        phone = login.claims.phone;
+        const roster = listRoster(roomIdNorm);
+        const member = findRosterByPhone(roomIdNorm, phone);
+        if (member && tokenCheck.claims.via !== "ops") {
+          rawRole = member.role;
+          branchHint = member.branchPath;
+        } else if (
+          roster.length > 0 &&
+          tokenCheck.claims.via !== "host" &&
+          tokenCheck.claims.via !== "ops"
+        ) {
+          fail(
+            socket,
+            ack,
+            "not_on_roster",
+            "팀 구성에 없는 전화번호입니다. 총괄 또는 감독에게 등록을 요청하세요",
+          );
+          return;
+        }
+      }
       if (tokenCheck.claims.via === "ops") {
         rawRole = "ops";
       } else if (rawRole === "ops") {
@@ -157,12 +192,13 @@ export function attachSignaling(httpServer: HttpServer) {
       const result = rooms.join(
         socket.id,
         roomIdNorm,
-        payload.nickname.trim(),
+        nickname,
         role,
         channel,
         payload.peerId,
-        payload.branchPath,
+        branchHint,
         payload.parentPeerId,
+        phone,
       );
 
       if ("error" in result) {
@@ -182,7 +218,7 @@ export function attachSignaling(httpServer: HttpServer) {
       void socket.join(`room:${result.room.roomId}`);
       socket.emit(ServerEvents.roomState, result.room);
       socket.to(`room:${result.room.roomId}`).emit(ServerEvents.peerJoined, {
-        peer: result.peer,
+        peer: publicPeer(result.peer),
         room: result.room,
       });
       socket.to(`room:${result.room.roomId}`).emit(ServerEvents.hostChanged, {
@@ -194,7 +230,7 @@ export function attachSignaling(httpServer: HttpServer) {
       socket.emit(ServerEvents.voiceQueueState, voiceQueue.getState(result.room.roomId));
 
       if (typeof ack === "function") {
-        ack({ ok: true, self: result.peer, room: result.room });
+        ack({ ok: true, self: publicPeer(result.peer), room: result.room });
       }
     });
 
@@ -227,7 +263,7 @@ export function attachSignaling(httpServer: HttpServer) {
         return;
       }
       const ctx = rooms.getBySocket(socket.id)!;
-      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer });
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: publicPeer(peer) });
       if (typeof ack === "function") ack({ ok: true });
     });
 
@@ -238,7 +274,7 @@ export function attachSignaling(httpServer: HttpServer) {
         return;
       }
       const ctx = rooms.getBySocket(socket.id)!;
-      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer });
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: publicPeer(peer) });
       if (typeof ack === "function") ack({ ok: true });
     });
 
@@ -261,7 +297,7 @@ export function attachSignaling(httpServer: HttpServer) {
       }
       const ctx = rooms.getBySocket(socket.id)!;
       io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, {
-        peer: result.target,
+        peer: publicPeer(result.target),
       });
       if (typeof ack === "function") ack({ ok: true });
     });
@@ -307,23 +343,73 @@ export function attachSignaling(httpServer: HttpServer) {
     });
 
     socket.on(ClientEvents.transmitTargetSet, (payload: TransmitTargetSetPayload, ack?) => {
-      const target = normalizeTransmitTarget(payload?.target);
-      if (!target) {
+      const tree = config.features.roleTree;
+      const target = payload?.target
+        ? normalizeTransmitTarget(payload.target)
+        : null;
+      const scope = payload?.scope
+        ? normalizeTransmitScope(payload.scope)
+        : null;
+      if (tree) {
+        if (!scope && !target) {
+          fail(socket, ack, "bad_target", "송신 대상이 올바르지 않습니다");
+          return;
+        }
+      } else if (!target) {
         fail(socket, ack, "bad_target", "송신 대상이 올바르지 않습니다");
         return;
       }
-      const result = rooms.setTransmitTarget(socket.id, target);
+      const result = rooms.setTransmitTarget(socket.id, {
+        target: target || undefined,
+        scope: scope || undefined,
+        peerIds: payload?.peerIds,
+        teamSlots: payload?.teamSlots,
+      });
       if ("error" in result) {
         fail(
           socket,
           ack,
           result.error,
-          result.error === "forbidden" ? "총괄만 송신 대상을 바꿀 수 있습니다" : "방에 입장한 뒤 사용하세요",
+          result.error === "forbidden"
+            ? "총괄 또는 감독만 송신 대상을 바꿀 수 있습니다"
+            : result.error === "bad_target"
+              ? "송신 대상이 올바르지 않습니다"
+              : "방에 입장한 뒤 사용하세요",
         );
         return;
       }
       const ctx = rooms.getBySocket(socket.id)!;
-      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: result });
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: publicPeer(result) });
+      if (typeof ack === "function") ack({ ok: true });
+    });
+
+    socket.on(ClientEvents.crossAllowSet, (payload: CrossAllowSetPayload, ack?) => {
+      if (!payload?.targetPeerId || typeof payload.allow !== "boolean") {
+        fail(socket, ack, "bad_target", "허용 대상이 올바르지 않습니다");
+        return;
+      }
+      const result = rooms.setCrossAllow(
+        socket.id,
+        payload.targetPeerId,
+        payload.allow,
+      );
+      if ("error" in result) {
+        fail(
+          socket,
+          ack,
+          result.error,
+          result.error === "forbidden"
+            ? "타 팀 허용은 감독과 팀원만 바꿀 수 있습니다"
+            : result.error === "missing_peer"
+              ? "대상 참가자를 찾을 수 없습니다"
+              : result.error === "bad_target"
+                ? "다른 팀의 감독·팀원만 허용할 수 있습니다"
+                : "방에 입장한 뒤 사용하세요",
+        );
+        return;
+      }
+      const ctx = rooms.getBySocket(socket.id)!;
+      io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, { peer: publicPeer(result) });
       if (typeof ack === "function") ack({ ok: true });
     });
 
@@ -347,7 +433,7 @@ export function attachSignaling(httpServer: HttpServer) {
       }
       const ctx = rooms.getBySocket(socket.id)!;
       io.to(`room:${ctx.room.roomId}`).emit(ServerEvents.peerUpdated, {
-        peer: result.target,
+        peer: publicPeer(result.target),
       });
       if (typeof ack === "function") ack({ ok: true });
     });
@@ -502,6 +588,13 @@ export function attachSignaling(httpServer: HttpServer) {
       const target = rooms.getPeer(ctx.room.roomId, payload?.toPeerId || "");
       if (!target) {
         fail(socket, ack, "missing_peer", "상대를 찾을 수 없습니다");
+        return;
+      }
+      if (
+        config.features.roleTree &&
+        !senderCanDeliver(ctx.peer, target, true, ctx.room.allCallActive)
+      ) {
+        fail(socket, ack, "forbidden", "선택한 대상에게만 호출할 수 있습니다");
         return;
       }
       io.to(target.socketId).emit(ServerEvents.callPing, {

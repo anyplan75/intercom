@@ -176,7 +176,8 @@ class SignalingClient {
         role: IntercomRole,
         channel: ChannelId,
         peerId: String,
-        joinToken: String
+        joinToken: String,
+        loginToken: String = ""
     ): Pair<RoomParticipant, RoomState> = try {
         withTimeout(12_000) {
             suspendCancellableCoroutine { cont ->
@@ -191,6 +192,7 @@ class SignalingClient {
                     .put("channel", channel.wire)
                     .put("peerId", peerId)
                     .put("joinToken", joinToken)
+                if (loginToken.isNotBlank()) payload.put("loginToken", loginToken)
                 s.emit(ClientEvents.ROOM_JOIN, arrayOf(payload), { ack ->
                     val obj = ack.firstOrNull() as? JSONObject
                     if (obj == null || !obj.optBoolean("ok", false)) {
@@ -234,6 +236,24 @@ class SignalingClient {
 
     fun startAllCall() { socket?.emit(ClientEvents.ALL_CALL_START) }
     fun stopAllCall() { socket?.emit(ClientEvents.ALL_CALL_STOP) }
+
+    fun setTransmitTarget(target: String) {
+        socket?.emit(ClientEvents.TRANSMIT_TARGET_SET, JSONObject().put("target", target))
+    }
+
+    fun setTransmitScope(scope: String, peerIds: List<String>? = null, teamSlots: List<Int>? = null) {
+        val payload = JSONObject().put("scope", scope)
+        if (peerIds != null) payload.put("peerIds", JSONArray(peerIds))
+        if (teamSlots != null) payload.put("teamSlots", JSONArray(teamSlots))
+        socket?.emit(ClientEvents.TRANSMIT_TARGET_SET, payload)
+    }
+
+    fun setCrossAllow(targetPeerId: String, allow: Boolean) {
+        socket?.emit(
+            ClientEvents.CROSS_ALLOW_SET,
+            JSONObject().put("targetPeerId", targetPeerId).put("allow", allow)
+        )
+    }
 
     fun sendCaption(text: String, interim: Boolean) {
         socket?.emit(
@@ -300,6 +320,7 @@ class SignalingClient {
             peerId = obj.optString("peerId"),
             socketId = obj.optString("socketId"),
             nickname = obj.optString("nickname"),
+            phone = obj.optString("phone", ""),
             role = role,
             channel = ChannelId.fromWire(obj.optString("channel")),
             muted = obj.optBoolean("muted", false),
@@ -307,9 +328,25 @@ class SignalingClient {
             joinedAt = obj.optString("joinedAt"),
             isHost = obj.optBoolean("isHost", false),
             transmitTarget = obj.optString("transmitTarget", "all").ifBlank { "all" },
+            transmitScope = obj.optString("transmitScope", if (role == IntercomRole.LEAD) "directors" else "members")
+                .ifBlank { if (role == IntercomRole.LEAD) "directors" else "members" },
+            transmitPeerIds = jsonStringList(obj.optJSONArray("transmitPeerIds")),
+            transmitTeamSlots = jsonIntList(obj.optJSONArray("transmitTeamSlots")),
+            crossAllowPeerIds = jsonStringList(obj.optJSONArray("crossAllowPeerIds")),
+            transmitCustomized = obj.optBoolean("transmitCustomized", false),
             voiceAccess = access,
             branchPath = obj.optString("branchPath", ""),
             parentPeerId = parentRaw.ifBlank { null }
         )
+    }
+
+    private fun jsonStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optString(it).ifBlank { null } }
+    }
+
+    private fun jsonIntList(arr: JSONArray?): List<Int> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { arr.optInt(it) }.filter { it in 1..4 }
     }
 }

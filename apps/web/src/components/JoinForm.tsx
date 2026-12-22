@@ -19,6 +19,7 @@ import {
 import type { JoinFormValues } from "@/hooks/useIntercomSession";
 import { fetchFeaturesCached } from "@/lib/presetsCache";
 import { loadHostInviteSecret } from "@/lib/hostSession";
+import { digitsPhone, loginAccount } from "@/lib/loginAccount";
 import { parseInvitePayload } from "@/lib/inviteLink";
 import { defaultSignalingUrl, opsLinkBySecretUrl } from "@/lib/signalingUrl";
 
@@ -49,6 +50,9 @@ export function JoinForm({
     return defaultSignalingUrl();
   });
   const [nickname, setNickname] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const [screen, setScreen] = useState<"host" | "join" | null>(
     opsMode || inviteFromLink ? "join" : null,
   );
@@ -113,18 +117,33 @@ export function JoinForm({
     };
   }, [serverUrl]);
 
-  const startHost = () => {
+  const loginReady =
+    Boolean(nickname.trim()) &&
+    digitsPhone(phone).length >= 10 &&
+    digitsPhone(phone).length <= 11 &&
+    password.trim().length >= 4;
+
+  const startHost = async () => {
     const url = serverUrl.trim().replace(/\/$/, "");
-    if (!url || joining) return;
-    onJoin({
-      serverUrl: url,
-      roomId: "",
-      nickname: nickname.trim() || "총괄",
-      entryMode: "host",
-      inviteSecret: loadHostInviteSecret() || undefined,
-      role: "lead",
-      channel: "ALL",
-    });
+    if (!url || joining || loginBusy || !loginReady) return;
+    setLoginBusy(true);
+    try {
+      const login = await loginAccount(url, nickname, phone, password);
+      onJoin({
+        serverUrl: url,
+        roomId: "",
+        nickname: login.name,
+        entryMode: "host",
+        inviteSecret: loadHostInviteSecret() || undefined,
+        role: "lead",
+        channel: "ALL",
+        loginToken: login.token,
+      });
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "로그인하지 못했습니다");
+    } finally {
+      setLoginBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -147,22 +166,27 @@ export function JoinForm({
   const canSubmitJoin = useMemo(() => {
     if (opsMode) {
       return Boolean(
-        serverUrl.trim() && initialRoom.trim() && nickname.trim() && initialOpsToken?.trim(),
-      ) && !joining;
+        serverUrl.trim() &&
+          initialRoom.trim() &&
+          loginReady &&
+          initialOpsToken?.trim(),
+      ) && !joining && !loginBusy;
     }
     return (
-      Boolean(serverUrl.trim() && nickname.trim() && inviteSecret.trim()) &&
+      Boolean(serverUrl.trim() && loginReady && inviteSecret.trim()) &&
       inviteSecret.trim().length >= 4 &&
       !joining &&
+      !loginBusy &&
       (!needsParent || parentPeerId.trim())
     );
   }, [
     opsMode,
     serverUrl,
     initialRoom,
-    nickname,
+    loginReady,
     inviteSecret,
     joining,
+    loginBusy,
     needsParent,
     parentPeerId,
     initialOpsToken,
@@ -284,12 +308,12 @@ export function JoinForm({
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-text">스마트인터컴</h1>
         <p className="mt-2 text-sm text-ink-muted">
           {opsMode
-            ? "상황실 링크로 입장합니다. 닉네임만 입력하면 됩니다."
+            ? "상황실 링크로 입장합니다. 이름·전화번호·비밀번호로 로그인합니다."
             : screen === "host"
-              ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+              ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
               : screen === "join"
-                ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
-                : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."}
+                ? "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
+                : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다."}
         </p>
         {featuresNote ? (
           <p className="mt-2 text-xs text-ink-muted">{featuresNote}</p>
@@ -305,36 +329,61 @@ export function JoinForm({
         className="space-y-4 rounded-2xl border border-ink-line bg-ink-panel/90 p-5 shadow-[0_20px_60px_rgba(0,0,0,0.35)]"
         onSubmit={(e) => {
           e.preventDefault();
-          if (opsMode) {
-            if (!canSubmitJoin) return;
-            onJoin({
-              serverUrl: serverUrl.trim().replace(/\/$/, ""),
-              roomId: initialRoom.trim().toUpperCase(),
-              nickname: nickname.trim(),
-              entryMode: "join",
-              opsToken: initialOpsToken!.trim(),
-              role: "ops",
-              channel: "ALL",
-            });
-            return;
-          }
-          if (screen === "host") {
-            if (canChooseLead) startHost();
-            return;
-          }
-          if (screen !== "join") return;
-          if (!canSubmitJoin) return;
-          onJoin({
-            serverUrl: serverUrl.trim().replace(/\/$/, ""),
-            roomId: pickedRoomId.trim().toUpperCase(),
-            nickname: nickname.trim(),
-            entryMode: "join",
-            inviteSecret: inviteSecret.trim(),
-            role: selectedOption.role,
-            channel: selectedOption.channel || "ALL",
-            branchPath: selectedOption.branchPath,
-            parentPeerId: parentPeerId.trim() || undefined,
-          });
+          const url = serverUrl.trim().replace(/\/$/, "");
+          void (async () => {
+            if (!loginReady || loginBusy) return;
+            setLoginBusy(true);
+            try {
+              const login = await loginAccount(url, nickname, phone, password);
+              if (opsMode) {
+                if (!canSubmitJoin) return;
+                onJoin({
+                  serverUrl: url,
+                  roomId: initialRoom.trim().toUpperCase(),
+                  nickname: login.name,
+                  entryMode: "join",
+                  opsToken: initialOpsToken!.trim(),
+                  role: "ops",
+                  channel: "ALL",
+                  loginToken: login.token,
+                });
+                return;
+              }
+              if (screen === "host") {
+                if (canChooseLead) {
+                  onJoin({
+                    serverUrl: url,
+                    roomId: "",
+                    nickname: login.name,
+                    entryMode: "host",
+                    inviteSecret: loadHostInviteSecret() || undefined,
+                    role: "lead",
+                    channel: "ALL",
+                    loginToken: login.token,
+                  });
+                }
+                return;
+              }
+              if (screen !== "join") return;
+              if (!canSubmitJoin) return;
+              onJoin({
+                serverUrl: url,
+                roomId: pickedRoomId.trim().toUpperCase(),
+                nickname: login.name,
+                entryMode: "join",
+                inviteSecret: inviteSecret.trim(),
+                role: selectedOption.role,
+                channel: selectedOption.channel || "ALL",
+                branchPath: selectedOption.branchPath,
+                parentPeerId: parentPeerId.trim() || undefined,
+                loginToken: login.token,
+              });
+            } catch (err) {
+              window.alert(err instanceof Error ? err.message : "로그인하지 못했습니다");
+            } finally {
+              setLoginBusy(false);
+            }
+          })();
         }}
       >
         {!opsMode && deviceReady && canChooseLead ? (
@@ -414,13 +463,35 @@ export function JoinForm({
         ) : null}
 
         <label className="block space-y-1.5">
-          <span className="text-xs text-ink-muted">닉네임</span>
+          <span className="text-xs text-ink-muted">이름</span>
           <input
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
-            placeholder={opsMode ? "상황실" : screen === "host" ? "총괄" : "CAM1"}
-            autoComplete="nickname"
+            placeholder={opsMode ? "상황실" : "이름"}
+            autoComplete="name"
+          />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-xs text-ink-muted">전화번호</span>
+          <input
+            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="숫자 10~11자리"
+            inputMode="tel"
+            autoComplete="tel"
+          />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-xs text-ink-muted">비밀번호</span>
+          <input
+            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="4자 이상. 처음이면 계정이 만들어집니다"
+            autoComplete="current-password"
           />
         </label>
 
@@ -500,17 +571,26 @@ export function JoinForm({
                   className="rounded-xl border border-ink-line px-3 py-2 text-sm"
                   onClick={() => {
                     setPickedRoomId(id);
-                    onJoin({
-                      serverUrl: serverUrl.trim().replace(/\/$/, ""),
-                      roomId: id,
-                      nickname: nickname.trim(),
-                      entryMode: "join",
-                      inviteSecret: inviteSecret.trim(),
-                      role: selectedOption.role,
-                      channel: selectedOption.channel || "ALL",
-                      branchPath: selectedOption.branchPath,
-                      parentPeerId: parentPeerId.trim() || undefined,
-                    });
+                    const url = serverUrl.trim().replace(/\/$/, "");
+                    void (async () => {
+                      try {
+                        const login = await loginAccount(url, nickname, phone, password);
+                        onJoin({
+                          serverUrl: url,
+                          roomId: id,
+                          nickname: login.name,
+                          entryMode: "join",
+                          inviteSecret: inviteSecret.trim(),
+                          role: selectedOption.role,
+                          channel: selectedOption.channel || "ALL",
+                          branchPath: selectedOption.branchPath,
+                          parentPeerId: parentPeerId.trim() || undefined,
+                          loginToken: login.token,
+                        });
+                      } catch (err) {
+                        window.alert(err instanceof Error ? err.message : "로그인하지 못했습니다");
+                      }
+                    })();
                   }}
                 >
                   {id}
@@ -524,14 +604,16 @@ export function JoinForm({
           type="submit"
           disabled={
             joining ||
+            loginBusy ||
             !serverUrl.trim() ||
             screen == null ||
+            !loginReady ||
             (screen === "join" && !canSubmitJoin) ||
             (opsMode && !canSubmitJoin)
           }
           className="w-full rounded-xl bg-ink-accent px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {joining
+          {joining || loginBusy
             ? opsMode
               ? "상황실 입장 중…"
               : screen === "host"

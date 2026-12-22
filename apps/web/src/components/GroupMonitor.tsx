@@ -98,9 +98,13 @@ export function GroupMonitor({
                     <p className="text-[11px] text-ink-muted">
                       {CHANNEL_LABELS[p.channel] || p.channel}
                       {p.branchPath ? ` · ${p.branchPath}` : ""}
-                      {p.role === "lead" && p.transmitTarget !== "all"
-                        ? ` · →${p.transmitTarget === "lead" ? "총괄" : ROLE_LABELS[p.transmitTarget]}`
-                        : ""}
+                      {p.role === "lead" && p.transmitScope === "teams"
+                        ? " · →팀"
+                        : p.role === "lead" && (p.transmitScope === "directors" || p.transmitTarget !== "all")
+                          ? " · →감독"
+                          : p.role === "mid" || p.role === "team"
+                            ? " · →팀원"
+                            : ""}
                     </p>
                   </div>
                 ))}

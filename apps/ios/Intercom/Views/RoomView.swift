@@ -22,6 +22,7 @@ struct RoomView: View {
                         )
                     }
                     ChannelTabs(active: selfPeer.channel) { controller.setChannel($0) }
+                    TransmitScopeBar()
                     transmitCardEssential
 
                     if showMore {
@@ -135,6 +136,7 @@ struct RoomView: View {
                 Text("원격 재생만 끕니다. 자막·상용구·내 송신은 그대로입니다.")
                     .font(.caption2)
                     .foregroundStyle(IntercomTheme.muted)
+                TeamRosterBar()
                 HStack(spacing: 4) {
                     Text("자막 크기")
                         .font(.caption)

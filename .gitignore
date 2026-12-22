@@ -46,6 +46,14 @@ data/room-invites/*
 data/ops-links/*
 !data/ops-links/.gitkeep
 
+# 로그인 계정 해시 — .gitkeep만 추적
+data/accounts/*
+!data/accounts/.gitkeep
+
+# 방별 팀 구성 — .gitkeep만 추적
+data/rosters/*
+!data/rosters/.gitkeep
+
 # 실행 파일·산출물
 EXE/
 coverage/
