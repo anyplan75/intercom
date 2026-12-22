@@ -114,6 +114,8 @@ final class IntercomController: ObservableObject {
         }
         signaling.onCaption = { [weak self] line in
             guard let self else { return }
+            // NDI 앱끼리 표시 위치를 맞추는 자막. 지시 화면에는 안 띄움.
+            if line.text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("NDI표시:") { return }
             // 내 자막은 로컬 STT/텍스트에서 이미 표시 — 서버 에코 중복 방지
             if line.fromPeerId == self.selfPeer?.peerId {
                 if !line.interim { self.interimCaption = "" }

@@ -743,6 +743,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
         });
 
         socket.on(ServerEvents.captionText, (payload: CaptionBroadcast) => {
+          // NDI 앱끼리 표시 위치를 맞추는 자막. 지시 화면에는 안 띄움.
+          if ((payload.text || "").trim().startsWith("NDI표시:")) return;
           const mine = payload.fromPeerId === selfRef.current?.peerId;
           // 내 자막은 로컬 STT/텍스트에서 이미 넣음 — 서버 에코는 중복 방지로 무시
           if (mine) {
