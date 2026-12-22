@@ -27,6 +27,8 @@ final class IntercomController: ObservableObject {
     @Published var inviteSecret: String = ""
     @Published var isHostSession = false
     @Published var pendingInviteSecret: String?
+    /// 같은 비밀번호 방이 여러 개일 때 고를 목록
+    @Published var overlapRoomIds: [String] = []
 
     let audio = AudioSessionManager.shared
     let webrtc = WebRTCManager()
@@ -36,6 +38,10 @@ final class IntercomController: ObservableObject {
     private var joinValues: JoinFormValues?
     private var pathTokenCancellable: AnyCancellable?
     private var joinToken: String?
+    /// 송신 종료 직후 늦게 도착하는 확정 자막을 받기 위한 유예
+    private var speechCommitGraceUntil: Date?
+    private var lastCommittedSpeech: String = ""
+    private var pendingSpeech: String = ""
 
     var peerId: String {
         PeerIdStore.loadOrCreate()
@@ -64,29 +70,14 @@ final class IntercomController: ObservableObject {
         speech.onInterim = { [weak self] text in
             guard let self else { return }
             // 송신 중만 — 스피커→마이크 루프백이 타인 말을 내 자막으로 올리지 않게
-            guard self.isTransmitting else { return }
+            guard self.canAcceptSpeech else { return }
+            self.pendingSpeech = text
             self.interimCaption = text
             self.signaling.sendCaption(text: text, interim: true)
         }
         speech.onFinal = { [weak self] text in
             guard let self else { return }
-            guard self.isTransmitting else {
-                self.interimCaption = ""
-                return
-            }
-            self.interimCaption = ""
-            self.signaling.sendCaption(text: text, interim: false)
-            self.pushFinalCaption(
-                CaptionLine(
-                    id: "\(Date().timeIntervalSince1970)-local",
-                    fromPeerId: self.selfPeer?.peerId ?? "local",
-                    nickname: self.selfPeer?.nickname ?? "나",
-                    role: self.selfPeer?.role ?? .crew,
-                    text: text,
-                    interim: false,
-                    at: ISO8601DateFormatter().string(from: Date())
-                )
-            )
+            self.commitLocalSpeech(text, allowGrace: true)
         }
 
         signaling.onRoomState = { [weak self] state in
@@ -171,6 +162,7 @@ final class IntercomController: ObservableObject {
     func join(_ values: JoinFormValues) async {
         joining = true
         errorMessage = nil
+        overlapRoomIds = []
         joinValues = values
         do {
             try audio.configureForIntercom()
@@ -219,6 +211,10 @@ final class IntercomController: ObservableObject {
             applyRoom(room)
             syncTransmit() // 송신 중일 때만 STT 시작
             joined = true
+        } catch let overlap as InviteOverlapError {
+            overlapRoomIds = overlap.rooms
+            errorMessage = overlap.message
+            leave()
         } catch {
             errorMessage = error.localizedDescription
             leave()
@@ -250,6 +246,14 @@ final class IntercomController: ObservableObject {
             selfPeer.channel = channel
             self.selfPeer = selfPeer
             webrtc.setSelf(peerId: selfPeer.peerId)
+        }
+        // 청취 게이트가 이전 채널에 머물지 않게 참가자 목록도 바로 맞춤
+        if var room, let selfPeer {
+            if let idx = room.participants.firstIndex(where: { $0.peerId == selfPeer.peerId }) {
+                room.participants[idx] = selfPeer
+            }
+            self.room = room
+            webrtc.setParticipants(room.participants)
         }
     }
 
@@ -334,6 +338,50 @@ final class IntercomController: ObservableObject {
         !muted && (handsFree || pttHeld)
     }
 
+    /// 송신 중이거나, PTT를 뗀 직후 확정 결과가 도착하는 짧은 유예
+    private var canAcceptSpeech: Bool {
+        if isTransmitting { return true }
+        if let until = speechCommitGraceUntil, Date() < until { return true }
+        return false
+    }
+
+    private func commitLocalSpeech(_ text: String, allowGrace: Bool) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            interimCaption = ""
+            pendingSpeech = ""
+            return
+        }
+        if !isTransmitting {
+            let inGrace = allowGrace && (speechCommitGraceUntil.map { Date() < $0 } ?? false)
+            if !inGrace {
+                interimCaption = ""
+                pendingSpeech = ""
+                return
+            }
+        }
+        if trimmed == lastCommittedSpeech {
+            interimCaption = ""
+            pendingSpeech = ""
+            return
+        }
+        lastCommittedSpeech = trimmed
+        pendingSpeech = ""
+        interimCaption = ""
+        signaling.sendCaption(text: trimmed, interim: false)
+        pushFinalCaption(
+            CaptionLine(
+                id: "\(Date().timeIntervalSince1970)-local",
+                fromPeerId: selfPeer?.peerId ?? "local",
+                nickname: selfPeer?.nickname ?? "나",
+                role: selfPeer?.role ?? .crew,
+                text: trimmed,
+                interim: false,
+                at: ISO8601DateFormatter().string(from: Date())
+            )
+        )
+    }
+
     private func syncTransmit() {
         let live = isTransmitting
         webrtc.setTransmitEnabled(live)
@@ -341,10 +389,19 @@ final class IntercomController: ObservableObject {
         // 송신 중만 STT — 루프백으로 타인 말이 내 자막이 되지 않게
         if speech.requiresTextFallback { return }
         if live {
+            speechCommitGraceUntil = nil
+            lastCommittedSpeech = ""
             speech.start()
         } else {
+            // 맥은 파일 인식 확정이 1초보다 늦게 올 수 있다.
+            speechCommitGraceUntil = Date().addingTimeInterval(4.0)
+            let leftover = pendingSpeech.isEmpty ? speech.interimText : pendingSpeech
             speech.stop()
-            interimCaption = ""
+            if !leftover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                commitLocalSpeech(leftover, allowGrace: true)
+            } else {
+                interimCaption = ""
+            }
         }
     }
 
@@ -474,12 +531,23 @@ final class IntercomController: ObservableObject {
         if !secret.isEmpty {
             body["inviteSecret"] = secret
         }
+        let picked = roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !picked.isEmpty {
+            body["roomId"] = picked
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw SignalingError.message("입장 티켓을 받지 못했습니다")
         }
         let decoded = try JSONDecoder().decode(JoinTokenResponse.self, from: data)
+        if http.statusCode == 409, decoded.code == "invite_overlap" {
+            let rooms = (decoded.rooms ?? []).compactMap { $0.roomId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }.filter { !$0.isEmpty }
+            throw InviteOverlapError(
+                message: decoded.message ?? "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+                rooms: rooms
+            )
+        }
         guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
             throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
         }

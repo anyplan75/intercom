@@ -127,6 +127,11 @@ export function attachSignaling(httpServer: HttpServer) {
         fail(socket, ack, "guest_disabled", "게스트 역할은 사용하지 않습니다");
         return;
       }
+      // 초대 입장(게스트 경로)은 총괄이 될 수 없다. 총괄은 호스트 토큰으로만.
+      if (rawRole === "lead" && tokenCheck.claims.via !== "host") {
+        fail(socket, ack, "lead_host_required", "총괄은 총괄로 시작할 때만 입장할 수 있습니다");
+        return;
+      }
       const role = rawRole
         ? coerceRoleForFeatures(rawRole, config.features)
         : null;

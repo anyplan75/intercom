@@ -20,7 +20,7 @@ export function isPrivateOrLocalHost(hostname: string): boolean {
  * 1) NEXT_PUBLIC_SIGNALING_URL (빌드 env — 외부 Funnel 등 짧은 기본 엔드포인트)
  * 2) 같은 출처(정적 서빙: Funnel 443 / LAN :3100)
  * 3) 로컬·프라이빗 호스트면 현재 호스트:3100
- * 4) 그 외·SSR: 빈 문자열 → 고급 설정에서만 수동 입력
+ * 4) 그 외·SSR: 빈 문자열. 화면에는 주소를 넣지 않음
  */
 export function defaultSignalingUrl(): string {
   const fromEnv = (process.env.NEXT_PUBLIC_SIGNALING_URL || "").trim();

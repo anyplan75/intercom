@@ -826,6 +826,14 @@ export interface JoinTokenResponse {
   roomId?: string;
 }
 
+/** 같은 비밀번호 방이 여러 개일 때 409 응답 */
+export interface JoinTokenOverlapResponse {
+  ok: false;
+  code: "invite_overlap";
+  message: string;
+  rooms: Array<{ roomId: string }>;
+}
+
 /** POST /api/rooms/:roomId/host 또는 POST /api/host 응답 */
 export interface HostRoomResponse {
   ok: true;

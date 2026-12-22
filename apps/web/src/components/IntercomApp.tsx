@@ -24,6 +24,7 @@ export function IntercomApp() {
         initialInviteSecret={initialInviteSecret || undefined}
         joining={session.joining}
         error={session.error}
+        overlapRooms={session.overlapRooms}
         onJoin={(values) => {
           void session.join(values);
         }}

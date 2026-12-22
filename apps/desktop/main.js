@@ -1,7 +1,7 @@
 /**
  * Copyright (c) 2026 Anyplan. All Rights Reserved.
  * 스마트인터컴 데스크톱 — 웹 클라이언트(Electron) 셸.
- * 기본: Funnel(시그널링+웹 같은 출처). --local: 번들 out + 고급설정 시그널링.
+ * 기본: Funnel(시그널링+웹 같은 출처). --local: 번들 out. 연결 주소는 화면에 쓰지 않음.
  */
 const { app, BrowserWindow, Menu, session, shell, dialog, ipcMain, clipboard } = require("electron");
 const fs = require("node:fs");
@@ -193,7 +193,7 @@ function buildMenu(cfg) {
       label: "파일",
       submenu: [
         {
-          label: "시작 URL로 다시 열기",
+          label: "처음 화면으로 다시 열기",
           accelerator: "CmdOrCtrl+R",
           click: () => {
             if (mainWindow) mainWindow.loadURL(resolveStartUrl(cfg));
@@ -251,15 +251,8 @@ function buildMenu(cfg) {
       label: "도움말",
       submenu: [
         {
-          label: "시그널링은 웹과 동일 — 기본 숨김, 「고급 설정」에서 URL",
+          label: "연결 주소는 화면에 표시하지 않습니다",
           enabled: false,
-        },
-        {
-          label: "시작 URL 복사",
-          click: async () => {
-            const { clipboard } = require("electron");
-            clipboard.writeText(resolveStartUrl(cfg));
-          },
         },
       ],
     },
@@ -317,16 +310,14 @@ async function createWindow() {
   try {
     await mainWindow.loadURL(startUrl);
   } catch (err) {
-    // Funnel 실패 시 번들 UI로 폴백 (고급 설정에서 시그널링 입력)
+    // Funnel 실패 시 번들 UI로 폴백. 주소는 화면에 넣지 않는다.
     try {
       const local = await ensureLocalUrl();
       await mainWindow.loadURL(local);
       dialog.showMessageBox(mainWindow, {
         type: "warning",
-        title: "시작 URL 연결 실패",
-        message:
-          "원격 시작 URL을 열지 못해 로컬 UI로 전환했습니다. 「고급 설정」에서 시그널링 URL을 넣으세요.",
-        detail: err && err.message ? err.message : String(err),
+        title: "연결 실패",
+        message: "원격 화면에 연결하지 못해 앱 안의 화면으로 전환했습니다.",
       });
     } catch (localErr) {
       dialog.showErrorBox(
