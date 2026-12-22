@@ -27,6 +27,8 @@ final class IntercomController: ObservableObject {
     @Published var inviteSecret: String = ""
     @Published var isHostSession = false
     @Published var pendingInviteSecret: String?
+    /// 같은 비밀번호 방이 여러 개일 때 고를 목록
+    @Published var overlapRoomIds: [String] = []
 
     let audio = AudioSessionManager.shared
     let webrtc = WebRTCManager()
@@ -160,6 +162,7 @@ final class IntercomController: ObservableObject {
     func join(_ values: JoinFormValues) async {
         joining = true
         errorMessage = nil
+        overlapRoomIds = []
         joinValues = values
         do {
             try audio.configureForIntercom()
@@ -208,6 +211,10 @@ final class IntercomController: ObservableObject {
             applyRoom(room)
             syncTransmit() // 송신 중일 때만 STT 시작
             joined = true
+        } catch let overlap as InviteOverlapError {
+            overlapRoomIds = overlap.rooms
+            errorMessage = overlap.message
+            leave()
         } catch {
             errorMessage = error.localizedDescription
             leave()
@@ -524,12 +531,23 @@ final class IntercomController: ObservableObject {
         if !secret.isEmpty {
             body["inviteSecret"] = secret
         }
+        let picked = roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if !picked.isEmpty {
+            body["roomId"] = picked
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw SignalingError.message("입장 티켓을 받지 못했습니다")
         }
         let decoded = try JSONDecoder().decode(JoinTokenResponse.self, from: data)
+        if http.statusCode == 409, decoded.code == "invite_overlap" {
+            let rooms = (decoded.rooms ?? []).compactMap { $0.roomId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }.filter { !$0.isEmpty }
+            throw InviteOverlapError(
+                message: decoded.message ?? "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+                rooms: rooms
+            )
+        }
         guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
             throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
         }

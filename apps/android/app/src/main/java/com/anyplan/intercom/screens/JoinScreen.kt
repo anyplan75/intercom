@@ -57,6 +57,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 fun JoinScreen(controller: IntercomController) {
     val joining by controller.joining.collectAsState()
     val error by controller.error.collectAsState()
+    val overlapRooms by controller.overlapRooms.collectAsState()
     val pendingInvite by controller.pendingInvite.collectAsState()
 
     var serverUrl by remember { mutableStateOf(defaultSignalingUrl()) }
@@ -256,6 +257,34 @@ fun JoinScreen(controller: IntercomController) {
                         .background(InkDanger.copy(alpha = 0.12f))
                         .padding(10.dp)
                 )
+            }
+
+            if (overlapRooms.isNotEmpty()) {
+                Text(
+                    "같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.",
+                    color = InkMuted,
+                    fontSize = 12.sp
+                )
+                overlapRooms.forEach { roomId ->
+                    Button(
+                        onClick = {
+                            controller.join(
+                                JoinFormValues(
+                                    serverUrl = serverUrl.trim().trimEnd('/'),
+                                    roomId = roomId,
+                                    nickname = nickname.trim(),
+                                    entryMode = EntryMode.JOIN,
+                                    inviteSecret = inviteSecret.trim(),
+                                    role = if (role == IntercomRole.LEAD) IntercomRole.CREW else role,
+                                    channel = channel
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(roomId)
+                    }
+                }
             }
 
             val canSubmit = choseStart && !joining &&

@@ -8,6 +8,7 @@ import { mintOpsLink, verifyOpsLink } from "./opsLinks";
 import {
   allocateRoomId,
   findRoomIdByInviteSecret,
+  findRoomIdsByInviteSecret,
   generateInviteSecret,
   hostSetOrVerifyInvite,
   roomInviteExists,
@@ -103,6 +104,8 @@ export type MintJoinTokenBody = {
   buyerSession?: string;
   /** 관리자가 발급한 상황실 링크 토큰 */
   opsToken?: string;
+  /** 같은 비밀번호가 여러 방일 때 고른 방 */
+  roomId?: string;
 };
 
 export type HostRoomBody = {
@@ -156,7 +159,16 @@ export function tryHostSession(body: HostRoomBody):
   | { ok: false; status: number; code: string; message: string } {
   const resume = (body.inviteSecret || "").trim();
   if (resume.length >= 4) {
-    const existing = findRoomIdByInviteSecret(resume);
+    const matches = findRoomIdsByInviteSecret(resume);
+    if (matches.length > 1) {
+      return {
+        ok: false,
+        status: 409,
+        code: "invite_overlap",
+        message: "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+      };
+    }
+    const existing = matches[0];
     if (existing) {
       const hosted = tryHostRoom(existing, { inviteSecret: resume });
       if (!hosted.ok) return hosted;
@@ -174,7 +186,7 @@ export function tryHostSession(body: HostRoomBody):
   const roomId = allocateRoomId();
   const inviteSecret =
     resume.length >= 4 && resume.length <= 128 ? resume : generateInviteSecret();
-  if (findRoomIdByInviteSecret(inviteSecret)) {
+  if (findRoomIdsByInviteSecret(inviteSecret).length > 0) {
     return {
       ok: false,
       status: 409,
@@ -201,7 +213,13 @@ export function tryMintJoinTokenBySecret(
   body: MintJoinTokenBody,
 ):
   | { ok: true; token: string; exp: number; roomId: string }
-  | { ok: false; status: number; code: string; message: string } {
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+      rooms?: Array<{ roomId: string }>;
+    } {
   const invite = (body.inviteSecret || "").trim();
   if (invite.length < 4) {
     return {
@@ -211,8 +229,9 @@ export function tryMintJoinTokenBySecret(
       message: "초대 비밀번호는 4자 이상이어야 합니다",
     };
   }
-  const roomId = findRoomIdByInviteSecret(invite);
-  if (!roomId) {
+  const matches = findRoomIdsByInviteSecret(invite);
+  const picked = (body.roomId || "").trim().toUpperCase();
+  if (matches.length === 0) {
     if (verifyGlobalInviteFallback(invite)) {
       return {
         ok: false,
@@ -226,6 +245,24 @@ export function tryMintJoinTokenBySecret(
       status: 401,
       code: "bad_invite",
       message: "초대 비밀번호가 올바르지 않거나 아직 열린 방이 없습니다",
+    };
+  }
+  if (matches.length > 1 && !picked) {
+    return {
+      ok: false,
+      status: 409,
+      code: "invite_overlap",
+      message: "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+      rooms: matches.map((roomId) => ({ roomId })),
+    };
+  }
+  const roomId = picked || matches[0]!;
+  if (!matches.includes(roomId)) {
+    return {
+      ok: false,
+      status: 401,
+      code: "bad_invite",
+      message: "고른 방이 이 비밀번호와 맞지 않습니다",
     };
   }
   const minted = tryMintJoinToken(roomId, { inviteSecret: invite });
