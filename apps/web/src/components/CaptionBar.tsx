@@ -42,16 +42,22 @@ export function CaptionBar({
   /** 폰 기본 화면에서 자막이 절반 비중을 차지 */
   fillHeight?: boolean;
 }) {
-  const finalsNewestFirst = [...captions.filter((c) => !c.interim)].slice(-30).reverse();
+  // 위=오래된 것, 아래=최신
+  const finalsOldestFirst = [...captions.filter((c) => !c.interim)].slice(-30);
   const remoteInterim = captions.filter((c) => c.interim);
   const listRef = useRef<HTMLDivElement>(null);
   const basePx = BASE_PX[captionSize];
   const groupPx = Math.round(basePx * 1.35);
+  const bottomId =
+    interimCaption ||
+    remoteInterim.at(-1)?.id ||
+    finalsOldestFirst.at(-1)?.id ||
+    "";
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = 0;
-  }, [finalsNewestFirst[0]?.id, interimCaption, remoteInterim[0]?.id]);
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [bottomId]);
 
   return (
     <section
@@ -84,21 +90,21 @@ export function CaptionBar({
         className={`min-h-0 flex-1 space-y-2 overflow-y-auto ${fillHeight ? "" : "max-h-52"}`}
         style={fillHeight ? { minHeight: "42dvh" } : undefined}
       >
-        {finalsNewestFirst.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
+        {finalsOldestFirst.length === 0 && !interimCaption && remoteInterim.length === 0 ? (
           <p className="text-ink-muted" style={{ fontSize: basePx }}>
             아직 자막이 없습니다.
           </p>
         ) : null}
-        {interimCaption ? (
+        {finalsOldestFirst.map((line) => (
           <CaptionRow
-            nickname="나"
-            role={interimRole}
-            text={interimCaption}
+            key={line.id}
+            nickname={line.nickname}
+            role={line.role}
+            text={line.text}
             basePx={basePx}
             groupPx={groupPx}
-            interim
           />
-        ) : null}
+        ))}
         {remoteInterim.map((line) => (
           <CaptionRow
             key={line.id}
@@ -110,41 +116,39 @@ export function CaptionBar({
             interim
           />
         ))}
-        {finalsNewestFirst.map((line) => (
+        {interimCaption ? (
           <CaptionRow
-            key={line.id}
-            nickname={line.nickname}
-            role={line.role}
-            text={line.text}
+            nickname="나"
+            role={interimRole}
+            text={interimCaption}
             basePx={basePx}
             groupPx={groupPx}
+            interim
           />
-        ))}
+        ) : null}
       </div>
 
-      {!speechSupported ? (
-        <div className="mt-3 flex shrink-0 gap-2">
-          <input
-            className="min-w-0 flex-1 rounded-xl border border-ink-line bg-ink-bg px-3 py-2 text-sm outline-none ring-ink-accent focus:ring-2"
-            placeholder="음성 인식 미지원 — 텍스트 자막 입력"
-            value={textValue}
-            onChange={(e) => onTextValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onSendText();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="rounded-xl bg-ink-line px-3 py-2 text-sm"
-            onClick={onSendText}
-          >
-            전송
-          </button>
-        </div>
-      ) : null}
+      <div className="mt-3 flex shrink-0 gap-2">
+        <input
+          className="min-w-0 flex-1 rounded-xl border border-ink-line bg-ink-bg px-3 py-2 text-sm outline-none ring-ink-accent focus:ring-2"
+          placeholder={speechSupported ? "메시지 입력" : "텍스트 자막 입력"}
+          value={textValue}
+          onChange={(e) => onTextValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onSendText();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="rounded-xl bg-ink-line px-3 py-2 text-sm"
+          onClick={onSendText}
+        >
+          전송
+        </button>
+      </div>
     </section>
   );
 }

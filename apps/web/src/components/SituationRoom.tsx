@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ROLE_COLORS,
   ROLE_LABELS,
@@ -37,7 +37,9 @@ export function SituationRoom({
 }) {
   const [roleFilter, setRoleFilter] = useState<IntercomRole | "all">("all");
   const [branchFilter, setBranchFilter] = useState<BranchFilter>("all");
+  const listRef = useRef<HTMLUListElement>(null);
 
+  // 오래된 → 최신
   const finals = useMemo(() => {
     return [...captions.filter((c) => !c.interim)]
       .filter((c) => (roleFilter === "all" ? true : c.role === roleFilter))
@@ -46,9 +48,11 @@ export function SituationRoom({
         const bp = c.branchPath || "";
         return bp === branchFilter || bp.startsWith(`${branchFilter}.`);
       })
-      .slice(-40)
-      .reverse();
+      .slice(-40);
   }, [captions, roleFilter, branchFilter]);
+
+  const recent = finals.slice(-12);
+  const lastFinal = finals[finals.length - 1];
 
   const branches = useMemo(() => {
     const set = new Set<string>();
@@ -60,6 +64,11 @@ export function SituationRoom({
     return [...set].sort();
   }, [captions]);
 
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [recent[recent.length - 1]?.id, interimCaption]);
+
   if (!open) return null;
 
   const latest = interimCaption
@@ -70,13 +79,13 @@ export function SituationRoom({
         interim: true,
         branchPath: interimBranch || "",
       }
-    : finals[0]
+    : lastFinal
       ? {
-          nickname: finals[0].nickname,
-          role: finals[0].role,
-          text: finals[0].text,
+          nickname: lastFinal.nickname,
+          role: lastFinal.role,
+          text: lastFinal.text,
           interim: false,
-          branchPath: finals[0].branchPath || "",
+          branchPath: lastFinal.branchPath || "",
         }
       : null;
 
@@ -155,9 +164,9 @@ export function SituationRoom({
         )}
       </div>
 
-      <div className="min-h-0 shrink-0 grow-0 overflow-y-auto border-t border-white/10 px-4 py-3">
-        <ul className="mx-auto flex max-w-5xl flex-col gap-1.5">
-          {finals.slice(0, 12).map((line) => (
+      <div className="min-h-0 max-h-[28vh] shrink-0 overflow-y-auto border-t border-white/10 px-4 py-3">
+        <ul ref={listRef} className="mx-auto flex max-w-5xl flex-col gap-1.5">
+          {recent.map((line) => (
             <li
               key={line.id}
               className="truncate text-base font-medium"

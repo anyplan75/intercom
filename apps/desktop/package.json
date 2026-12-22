@@ -1,6 +1,6 @@
 {
   "name": "@intercom/desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "스마트인터컴 데스크톱 콘솔 (Electron — 웹 클라이언트 셸)",
   "author": "Anyplan",

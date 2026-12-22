@@ -1,15 +1,23 @@
 import SwiftUI
 
-/// 전체 화면 스테이지 모니터 — 자막 초대형
+/// 전체 화면 스테이지 모니터 — 자막 초대형 (항상 최신 확정/임시 문장)
 struct StageMonitorView: View {
     @EnvironmentObject private var controller: IntercomController
     var onClose: () -> Void
+
+    /// 확정 자막은 오래된 순. 최근 4줄만 하단 목록.
+    private var recentFinals: [CaptionLine] {
+        Array(controller.captions.filter { !$0.interim }.suffix(4))
+    }
 
     private var latest: (nickname: String, role: IntercomRole, text: String, interim: Bool)? {
         if !controller.interimCaption.isEmpty, let selfPeer = controller.selfPeer {
             return (selfPeer.nickname, selfPeer.role, controller.interimCaption, true)
         }
-        if let line = controller.captions.first(where: { !$0.interim }) {
+        if let remote = controller.captions.last(where: { $0.interim }) {
+            return (remote.nickname, remote.role, remote.text, true)
+        }
+        if let line = controller.captions.last(where: { !$0.interim }) {
             return (line.nickname, line.role, line.text, false)
         }
         return nil
@@ -59,7 +67,7 @@ struct StageMonitorView: View {
                 Spacer()
 
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(controller.captions.filter { !$0.interim }.prefix(4)) { line in
+                    ForEach(recentFinals) { line in
                         Text("[\(line.role.label)] \(line.nickname): \(line.text)")
                             .font(.body.weight(.medium))
                             .foregroundStyle(Color(hexString: line.role.badgeColorHex))

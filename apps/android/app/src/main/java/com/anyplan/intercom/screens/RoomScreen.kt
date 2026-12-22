@@ -230,34 +230,42 @@ fun RoomScreen(controller: IntercomController) {
             ) {
                 Text("자막", color = InkText, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    if (interim.isNotBlank()) {
-                        Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
+                val captionScroll = rememberScrollState()
+                LaunchedEffect(captions.size, interim) {
+                    captionScroll.animateScrollTo(captionScroll.maxValue)
+                }
+                Column(modifier = Modifier.weight(1f).verticalScroll(captionScroll)) {
+                    // 위=오래된 것, 아래=최신
+                    captions.filter { !it.interim }.takeLast(30).forEach { line ->
+                        Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
                     }
                     captions.filter { it.interim }.forEach { line ->
                         Text("${line.nickname}: ${line.text}", color = InkMuted, fontSize = captionSize.sp.sp)
                     }
-                    captions.filter { !it.interim }.takeLast(30).asReversed().forEach { line ->
-                        Text("${line.nickname}: ${line.text}", color = InkText, fontSize = captionSize.sp.sp)
+                    if (interim.isNotBlank()) {
+                        Text("나: $interim", color = Color.Cyan.copy(alpha = 0.9f), fontSize = captionSize.sp.sp)
                     }
                 }
-                if (speechFallback) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = textDraft,
-                            onValueChange = { controller.setTextDraft(it) },
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text("텍스트 자막", color = InkMuted) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = InkText,
-                                unfocusedTextColor = InkText,
-                                focusedBorderColor = InkAccent,
-                                unfocusedBorderColor = InkLine
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = textDraft,
+                        onValueChange = { controller.setTextDraft(it) },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                if (speechFallback) "텍스트 자막" else "메시지 입력",
+                                color = InkMuted
                             )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = InkText,
+                            unfocusedTextColor = InkText,
+                            focusedBorderColor = InkAccent,
+                            unfocusedBorderColor = InkLine
                         )
-                        SecondaryTextButton("전송") { controller.sendTextCaption() }
-                    }
+                    )
+                    SecondaryTextButton("전송") { controller.sendTextCaption() }
                 }
             }
             MacroBar(role = me.role, onSend = { controller.sendMacro(it) }, compact = true)
@@ -428,10 +436,19 @@ private fun StageMonitorDialog(
     selfNickname: String,
     onClose: () -> Unit
 ) {
-    val latestText = interim.ifBlank {
-        captions.firstOrNull { !it.interim }?.text.orEmpty()
+    val lastFinal = captions.lastOrNull { !it.interim }
+    val remoteInterim = captions.lastOrNull { it.interim }
+    val latestText = when {
+        interim.isNotBlank() -> interim
+        remoteInterim != null -> remoteInterim.text
+        else -> lastFinal?.text.orEmpty()
     }
-    val latestNick = if (interim.isNotBlank()) selfNickname else captions.firstOrNull { !it.interim }?.nickname.orEmpty()
+    val latestNick = when {
+        interim.isNotBlank() -> selfNickname
+        remoteInterim != null -> remoteInterim.nickname
+        else -> lastFinal?.nickname.orEmpty()
+    }
+    val recent = captions.filter { !it.interim }.takeLast(4)
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = {
@@ -454,6 +471,14 @@ private fun StageMonitorDialog(
                         color = Color(selfRole.colorHex),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 28.sp
+                    )
+                }
+                recent.forEach { line ->
+                    Text(
+                        "${line.nickname}: ${line.text}",
+                        color = InkMuted,
+                        fontSize = 14.sp,
+                        maxLines = 2
                     )
                 }
             }

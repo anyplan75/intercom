@@ -10,11 +10,11 @@
 		0E304E7D6320CCC5F39F4851 /* IntercomModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD03CE0283BFA6756FC8D30C /* IntercomModels.swift */; };
 		0F7D77CF3F71F56AC0AAD6A0 /* RoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0960AFA3A89CA65FD2A40C69 /* RoomView.swift */; };
 		1983C46B0EF625835040A973 /* IntercomController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33BD349A2418AAC85EF2441E /* IntercomController.swift */; };
+		2CCCCE618F511654F114CD74 /* MacroLayoutStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E30C0F3CCC0D43DD1968A7 /* MacroLayoutStore.swift */; };
 		45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0480F3688CF05C0205C9CBB /* MacConsoleView.swift */; };
 		493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00C47941C4BF8FFD9A89901 /* PeerIdStore.swift */; };
 		51FFD4BA97C92B8EAEFC179D /* InviteLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 658B3D37DA26AA344B44C4FD /* InviteLink.swift */; };
 		65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */; };
-		A1B2C3D4E5F60718293A4B5C /* MacroLayoutStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* MacroLayoutStore.swift */; };
 		72211E60ECC8E2F166DC0DAF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1823CCAFA4C0AD65F233608E /* ContentView.swift */; };
 		7953F939A109F19AED95646A /* SignalingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EFA974564721D327E4FE911 /* SignalingClient.swift */; };
 		7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6014CB8774C112CEA4E93983 /* JoinView.swift */; };
@@ -38,10 +38,10 @@
 		28D9000649BE95F326A7D9D9 /* SpeechRecognizerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizerManager.swift; sourceTree = "<group>"; };
 		33BD349A2418AAC85EF2441E /* IntercomController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntercomController.swift; sourceTree = "<group>"; };
 		5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeImage.swift; sourceTree = "<group>"; };
-		B2C3D4E5F60718293A4B5C6D /* MacroLayoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroLayoutStore.swift; sourceTree = "<group>"; };
 		6014CB8774C112CEA4E93983 /* JoinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinView.swift; sourceTree = "<group>"; };
 		658B3D37DA26AA344B44C4FD /* InviteLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteLink.swift; sourceTree = "<group>"; };
 		68EF1EF8740B4F88E0B08018 /* WebRTCManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCManager.swift; sourceTree = "<group>"; };
+		72E30C0F3CCC0D43DD1968A7 /* MacroLayoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroLayoutStore.swift; sourceTree = "<group>"; };
 		795F4C963C4ABF97BB178850 /* Intercom.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Intercom.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8642ECC7219D06D9163ECB00 /* ParticipantSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantSheet.swift; sourceTree = "<group>"; };
 		91FDDE9E624C31A3DE789E2B /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
@@ -155,7 +155,7 @@
 			isa = PBXGroup;
 			children = (
 				658B3D37DA26AA344B44C4FD /* InviteLink.swift */,
-				B2C3D4E5F60718293A4B5C6D /* MacroLayoutStore.swift */,
+				72E30C0F3CCC0D43DD1968A7 /* MacroLayoutStore.swift */,
 				5B82DE6D7ADC7C393F27785B /* QRCodeImage.swift */,
 			);
 			path = Utilities;
@@ -249,7 +249,7 @@
 				51FFD4BA97C92B8EAEFC179D /* InviteLink.swift in Sources */,
 				7E6A51E43744DE5529E34077 /* JoinView.swift in Sources */,
 				45526CF5F649929AD7F11A94 /* MacConsoleView.swift in Sources */,
-				A1B2C3D4E5F60718293A4B5C /* MacroLayoutStore.swift in Sources */,
+				2CCCCE618F511654F114CD74 /* MacroLayoutStore.swift in Sources */,
 				B94735B72655E53B1C9EDBD4 /* ParticipantSheet.swift in Sources */,
 				493486CAF3DA1EB0F576F328 /* PeerIdStore.swift in Sources */,
 				65C4E0EA698656CA0A81F3BE /* QRCodeImage.swift in Sources */,
@@ -299,7 +299,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 21;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -387,7 +387,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 21;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
