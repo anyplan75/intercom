@@ -173,8 +173,7 @@ export function JoinForm({
       ) && !joining && !loginBusy;
     }
     return (
-      Boolean(serverUrl.trim() && loginReady && inviteSecret.trim()) &&
-      inviteSecret.trim().length >= 4 &&
+      Boolean(serverUrl.trim() && loginReady) &&
       !joining &&
       !loginBusy &&
       (!needsParent || parentPeerId.trim())
@@ -184,7 +183,6 @@ export function JoinForm({
     serverUrl,
     initialRoom,
     loginReady,
-    inviteSecret,
     joining,
     loginBusy,
     needsParent,
@@ -312,7 +310,7 @@ export function JoinForm({
             : screen === "host"
               ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
               : screen === "join"
-                ? "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
+                ? "게스트로 입장합니다. 이름·전화번호·비밀번호를 입력합니다."
                 : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다."}
         </p>
         {featuresNote ? (
@@ -371,7 +369,9 @@ export function JoinForm({
                 roomId: pickedRoomId.trim().toUpperCase(),
                 nickname: login.name,
                 entryMode: "join",
-                inviteSecret: inviteSecret.trim(),
+                inviteSecret: inviteSecret.trim() || undefined,
+                phone,
+                password,
                 role: selectedOption.role,
                 channel: selectedOption.channel || "ALL",
                 branchPath: selectedOption.branchPath,
@@ -426,17 +426,6 @@ export function JoinForm({
 
         {screen === "join" && !opsMode ? (
           <>
-            <label className="block space-y-1.5">
-              <span className="text-xs text-ink-muted">초대 비밀번호</span>
-              <input
-                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-                type="password"
-                value={inviteSecret}
-                onChange={(e) => setInviteSecret(e.target.value)}
-                placeholder="4자 이상"
-                autoComplete="off"
-              />
-            </label>
             <button
               type="button"
               className="w-full rounded-xl border border-ink-line px-3 py-2 text-sm"
@@ -562,7 +551,7 @@ export function JoinForm({
 
         {(overlapRooms || []).length > 0 ? (
           <div className="space-y-2">
-            <p className="text-xs text-ink-muted">같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.</p>
+            <p className="text-xs text-ink-muted">비밀번호와 전화번호가 여러 방에 해당합니다. 들어갈 방을 고르세요.</p>
             <div className="flex flex-wrap gap-2">
               {(overlapRooms || []).map((id) => (
                 <button
@@ -580,7 +569,9 @@ export function JoinForm({
                           roomId: id,
                           nickname: login.name,
                           entryMode: "join",
-                          inviteSecret: inviteSecret.trim(),
+                          inviteSecret: inviteSecret.trim() || undefined,
+                          phone,
+                          password,
                           role: selectedOption.role,
                           channel: selectedOption.channel || "ALL",
                           branchPath: selectedOption.branchPath,

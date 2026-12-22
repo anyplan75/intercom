@@ -17,6 +17,7 @@ import {
   tryIssueOpsLink,
   tryIssueOpsLinkBySecret,
   tryMintJoinToken,
+  tryMintJoinTokenByLogin,
   tryMintJoinTokenBySecret,
   verifyAdminOrBuyer,
   verifyJoinToken,
@@ -319,9 +320,42 @@ export function createHttpApp() {
     });
   });
 
-  /** 입장자: 방 번호 없이 초대 비밀번호만 */
+  /** 입장자: 이름·전화번호·비밀번호. 예전 초대 비밀번호만 보내는 요청도 받음 */
   app.post("/api/join-token", (req, res) => {
-    const body = (req.body || {}) as { inviteSecret?: string; roomId?: string };
+    const body = (req.body || {}) as {
+      inviteSecret?: string;
+      roomId?: string;
+      name?: string;
+      phone?: string;
+      password?: string;
+    };
+    const wantsLogin = Boolean(
+      (body.name || "").trim() ||
+        (body.phone || "").trim() ||
+        (body.password || "").trim(),
+    );
+    if (wantsLogin) {
+      const result = tryMintJoinTokenByLogin(body);
+      if (!result.ok) {
+        res.status(result.status).json({
+          ok: false,
+          code: result.code,
+          message: result.message,
+          rooms: result.rooms,
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        token: result.token,
+        exp: result.exp,
+        roomId: result.roomId,
+        loginToken: result.loginToken,
+        name: result.name,
+        phone: result.phone,
+      });
+      return;
+    }
     const result = tryMintJoinTokenBySecret(body);
     if (!result.ok) {
       res.status(result.status).json({

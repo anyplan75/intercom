@@ -187,7 +187,10 @@ final class IntercomController: ObservableObject {
                 serverURL: values.serverURL,
                 roomId: values.roomId,
                 inviteSecret: values.inviteSecret,
-                entryMode: values.entryMode
+                entryMode: values.entryMode,
+                name: named.nickname,
+                phone: values.phone,
+                password: values.password
             )
             let roomId = minted.roomId
             var stored = named
@@ -528,7 +531,10 @@ final class IntercomController: ObservableObject {
                 serverURL: values.serverURL,
                 roomId: values.roomId,
                 inviteSecret: values.inviteSecret,
-                entryMode: values.entryMode
+                entryMode: values.entryMode,
+                name: values.nickname,
+                phone: values.phone,
+                password: values.password
             )
             let roomId = minted.roomId
             var stored = values
@@ -576,7 +582,10 @@ final class IntercomController: ObservableObject {
         serverURL: String,
         roomId: String,
         inviteSecret: String,
-        entryMode: EntryMode
+        entryMode: EntryMode,
+        name: String = "",
+        phone: String = "",
+        password: String = ""
     ) async throws -> MintedJoin {
         let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -584,9 +593,6 @@ final class IntercomController: ObservableObject {
         if entryMode == .host {
             path = "/api/host"
         } else {
-            guard secret.count >= 4 else {
-                throw SignalingError.message("초대 비밀번호는 4자 이상이어야 합니다")
-            }
             path = "/api/join-token"
         }
         guard let url = URL(string: "\(base)\(path)") else {
@@ -599,6 +605,11 @@ final class IntercomController: ObservableObject {
         var body: [String: String] = [:]
         if !secret.isEmpty {
             body["inviteSecret"] = secret
+        }
+        if entryMode != .host {
+            body["name"] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["phone"] = phone.filter(\.isNumber)
+            body["password"] = password.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let picked = roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if !picked.isEmpty {
@@ -613,12 +624,12 @@ final class IntercomController: ObservableObject {
         if http.statusCode == 409, decoded.code == "invite_overlap" {
             let rooms = (decoded.rooms ?? []).compactMap { $0.roomId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }.filter { !$0.isEmpty }
             throw InviteOverlapError(
-                message: decoded.message ?? "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요",
+                message: decoded.message ?? "비밀번호와 전화번호가 여러 방에 해당합니다. 목록에서 고르세요",
                 rooms: rooms
             )
         }
         guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
-            throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
+            throw SignalingError.message(decoded.message ?? "이름·전화번호·비밀번호를 확인하세요")
         }
         let resolvedRoom = (decoded.roomId ?? roomId)
             .trimmingCharacters(in: .whitespacesAndNewlines)

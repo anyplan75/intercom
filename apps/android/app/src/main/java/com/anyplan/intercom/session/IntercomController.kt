@@ -206,7 +206,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                     named.serverUrl,
                     named.roomId,
                     named.inviteSecret,
-                    named.entryMode
+                    named.entryMode,
+                    named.nickname,
+                    named.phone,
+                    named.password
                 )
                 val roomId = minted.roomId
                 val stored = named.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
@@ -514,7 +517,10 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 values.serverUrl,
                 values.roomId,
                 values.inviteSecret,
-                values.entryMode
+                values.entryMode,
+                values.nickname,
+                values.phone,
+                values.password
             )
             val roomId = minted.roomId
             joinValues = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
@@ -738,16 +744,21 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         serverUrl: String,
         roomId: String,
         inviteSecret: String,
-        entryMode: EntryMode
+        entryMode: EntryMode,
+        name: String = "",
+        phone: String = "",
+        password: String = ""
     ): MintedJoin = withContext(Dispatchers.IO) {
         val base = serverUrl.trimEnd('/')
         val secret = inviteSecret.trim()
-        if (entryMode != EntryMode.HOST && secret.length < 4) {
-            error("초대 비밀번호는 4자 이상이어야 합니다")
-        }
         val url = if (entryMode == EntryMode.HOST) "$base/api/host" else "$base/api/join-token"
         val payload = JSONObject()
         if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
+        if (entryMode != EntryMode.HOST) {
+            payload.put("name", name.trim())
+            payload.put("phone", phone.filter { it.isDigit() })
+            payload.put("password", password.trim())
+        }
         val picked = roomId.trim().uppercase()
         if (entryMode != EntryMode.HOST && picked.isNotEmpty()) payload.put("roomId", picked)
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -765,12 +776,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 throw InviteOverlapException(
-                    obj.optString("message").ifBlank { "같은 비밀번호의 방이 여러 개입니다. 목록에서 고르세요" },
+                    obj.optString("message").ifBlank { "비밀번호와 전화번호가 여러 방에 해당합니다. 목록에서 고르세요" },
                     rooms
                 )
             }
             if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
-                error(obj?.optString("message") ?: "초대 비밀번호를 확인하세요")
+                error(obj?.optString("message") ?: "이름·전화번호·비밀번호를 확인하세요")
             }
             val token = obj.optString("token").ifBlank { error("입장 티켓이 비어 있습니다") }
             val resolvedRoom = obj.optString("roomId").ifBlank { roomId }.trim().uppercase()

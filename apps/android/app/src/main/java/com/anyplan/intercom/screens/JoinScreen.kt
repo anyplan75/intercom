@@ -141,7 +141,7 @@ fun JoinScreen(controller: IntercomController) {
             when {
                 !choseStart -> "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다."
                 hostScreen -> "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
-                else -> "게스트로 입장합니다. 로그인 뒤 초대 비밀번호·QR·문자 링크를 씁니다."
+                else -> "게스트로 입장합니다. 이름·전화번호·비밀번호를 입력합니다."
             },
             color = InkMuted,
             fontSize = 14.sp
@@ -190,14 +190,6 @@ fun JoinScreen(controller: IntercomController) {
                     fontSize = 12.sp
                 )
             } else if (choseStart) {
-                OutlinedTextField(
-                    value = inviteSecret,
-                    onValueChange = { inviteSecret = it },
-                    label = { Text("초대 비밀번호") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = fieldColors,
-                    singleLine = true
-                )
                 Text(
                     "QR 찍기",
                     color = InkMuted,
@@ -284,7 +276,7 @@ fun JoinScreen(controller: IntercomController) {
 
             if (overlapRooms.isNotEmpty()) {
                 Text(
-                    "같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.",
+                    "비밀번호와 전화번호가 여러 방에 해당합니다. 들어갈 방을 고르세요.",
                     color = InkMuted,
                     fontSize = 12.sp
                 )
@@ -315,7 +307,7 @@ fun JoinScreen(controller: IntercomController) {
             val canSubmit = choseStart && !joining &&
                 serverUrl.isNotBlank() &&
                 loginReady &&
-                ((hostScreen && canChooseLead) || (!hostScreen && inviteSecret.trim().length >= 4))
+                ((hostScreen && canChooseLead) || !hostScreen)
 
             Button(
                 onClick = {
