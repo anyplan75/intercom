@@ -28,6 +28,7 @@ export function JoinForm({
   initialInviteSecret,
   joining,
   error,
+  overlapRooms,
   onJoin,
 }: {
   initialRoom: string;
@@ -35,6 +36,7 @@ export function JoinForm({
   initialInviteSecret?: string;
   joining: boolean;
   error: string | null;
+  overlapRooms?: string[];
   onJoin: (values: JoinFormValues) => void;
 }) {
   const opsMode = Boolean(initialOpsToken?.trim());
@@ -53,6 +55,7 @@ export function JoinForm({
   const [canChooseLead, setCanChooseLead] = useState(false);
   const [deviceReady, setDeviceReady] = useState(false);
   const [inviteSecret, setInviteSecret] = useState(initialInviteSecret?.trim() || "");
+  const [pickedRoomId, setPickedRoomId] = useState("");
   const [roleOptionId, setRoleOptionId] = useState("crew");
   const [parentPeerId, setParentPeerId] = useState("");
   const [features, setFeatures] = useState<IntercomFeatureFlags>(FEATURE_FLAGS_GENERAL);
@@ -323,7 +326,7 @@ export function JoinForm({
           if (!canSubmitJoin) return;
           onJoin({
             serverUrl: serverUrl.trim().replace(/\/$/, ""),
-            roomId: "",
+            roomId: pickedRoomId.trim().toUpperCase(),
             nickname: nickname.trim(),
             entryMode: "join",
             inviteSecret: inviteSecret.trim(),
@@ -484,6 +487,37 @@ export function JoinForm({
           <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
             {error}
           </p>
+        ) : null}
+
+        {(overlapRooms || []).length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs text-ink-muted">같은 비밀번호의 방이 여러 개입니다. 들어갈 방을 고르세요.</p>
+            <div className="flex flex-wrap gap-2">
+              {(overlapRooms || []).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="rounded-xl border border-ink-line px-3 py-2 text-sm"
+                  onClick={() => {
+                    setPickedRoomId(id);
+                    onJoin({
+                      serverUrl: serverUrl.trim().replace(/\/$/, ""),
+                      roomId: id,
+                      nickname: nickname.trim(),
+                      entryMode: "join",
+                      inviteSecret: inviteSecret.trim(),
+                      role: selectedOption.role,
+                      channel: selectedOption.channel || "ALL",
+                      branchPath: selectedOption.branchPath,
+                      parentPeerId: parentPeerId.trim() || undefined,
+                    });
+                  }}
+                >
+                  {id}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         <button

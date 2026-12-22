@@ -428,6 +428,10 @@ struct JoinFormValues {
     var channel: ChannelId
 }
 
+struct JoinTokenRoomChoice: Decodable {
+    let roomId: String?
+}
+
 struct JoinTokenResponse: Decodable {
     let ok: Bool
     let token: String?
@@ -436,6 +440,14 @@ struct JoinTokenResponse: Decodable {
     let message: String?
     let roomId: String?
     let inviteSecret: String?
+    let code: String?
+    let rooms: [JoinTokenRoomChoice]?
+}
+
+struct InviteOverlapError: LocalizedError {
+    let message: String
+    let rooms: [String]
+    var errorDescription: String? { message }
 }
 
 struct MintedJoin {
