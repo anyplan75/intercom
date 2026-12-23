@@ -10,11 +10,14 @@ import {
   type CaptionSize,
   type ChannelId,
   type ConnectionBadge,
+  type ConnectionFlags,
+  DEFAULT_CONNECTION_FLAGS,
   type IceConfigResponse,
   type IntercomRole,
   type HostRoomResponse,
   type JoinTokenOverlapResponse,
   type JoinTokenResponse,
+  type LoginResponse,
   type MacroBroadcast,
   type MacroId,
   type RoomParticipant,
@@ -38,6 +41,7 @@ import {
   type MacroItem,
 } from "@/lib/presetsCache";
 import {
+  connectionsUrl,
   featuresUrl,
   hostRoomUrl,
   hostSessionUrl,
@@ -46,6 +50,7 @@ import {
   joinTokenUrl,
 } from "@/lib/signalingUrl";
 import { saveHostInviteSecret } from "@/lib/hostSession";
+import { digitsPhone, loginAccount } from "@/lib/loginAccount";
 import { loadOrCreatePeerId } from "@/lib/peerStorage";
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from "@/lib/speech";
 import {
@@ -69,10 +74,14 @@ export interface JoinFormValues {
    * join: 입장자가 초대 비밀번호 또는 상황실 링크로 티켓(POST /join-token)
    */
   entryMode?: "host" | "join";
-  /** 초대자/입장자가 입력한 방 초대 비밀번호 */
+  /** 초대자/입장자가 입력한 방 초대 비밀번호. QR·문자 링크가 있으면 씀 */
   inviteSecret?: string;
+  phone?: string;
+  password?: string;
   /** 관리자 발급 상황실 링크 토큰 (?ops=) */
   opsToken?: string;
+  /** POST /api/login 토큰 */
+  loginToken?: string;
   role: IntercomRole;
   channel: ChannelId;
   branchPath?: string;
@@ -117,6 +126,7 @@ export interface UseIntercomSessionResult {
   leave: () => void;
   /** 호스트가 받은 초대 비밀번호(QR·문자). 참가자는 입력값 */
   inviteSecret: string;
+  loginToken: string;
   isHostSession: boolean;
   /** 같은 비밀번호 방이 여러 개일 때 고를 방 번호 */
   overlapRooms: string[];
@@ -136,6 +146,10 @@ export interface UseIntercomSessionResult {
   sendTextCaption: (text: string) => void;
   setTransmitTarget: (target: TransmitTarget) => void;
   setVoiceAccess: (targetPeerId: string, access: VoiceAccess) => void;
+  /** 총괄 연결 온오프 */
+  connections: ConnectionFlags;
+  connectionsBusy: boolean;
+  setConnection: (flag: keyof ConnectionFlags, on: boolean) => void;
   voiceQueue: VoiceQueueStateBroadcast | null;
   /** 내 대기 순번(1=다음). 없으면 null. 재생 중이면 0 */
   myQueuePosition: number | null;
@@ -159,6 +173,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
   const [handsFree, setHandsFreeState] = useState(false);
   const [muted, setMutedState] = useState(false);
   const [listenMuted, setListenMutedState] = useState(false);
+  const [connections, setConnections] = useState<ConnectionFlags>(DEFAULT_CONNECTION_FLAGS);
+  const [connectionsBusy, setConnectionsBusy] = useState(false);
   const [level, setLevel] = useState(0);
   const [volumes, setVolumes] = useState<Record<string, number>>({});
   const [callFlashPeerId, setCallFlashPeerId] = useState<string | null>(null);
@@ -169,6 +185,8 @@ export function useIntercomSession(): UseIntercomSessionResult {
   );
   const [macros, setMacros] = useState<MacroItem[]>([]);
   const [inviteSecret, setInviteSecret] = useState("");
+  const [loginToken, setLoginToken] = useState("");
+  const loginTokenRef = useRef<string>("");
   const [isHostSession, setIsHostSession] = useState(false);
   const [overlapRooms, setOverlapRooms] = useState<string[]>([]);
 
@@ -380,7 +398,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
     setSelf(null);
     setRoom(null);
     setInviteSecret("");
+    loginTokenRef.current = "";
+    setLoginToken("");
     setIsHostSession(false);
+    setConnections(DEFAULT_CONNECTION_FLAGS);
+    setConnectionsBusy(false);
     selfRef.current = null;
     roomRef.current = null;
   }, [stopClipPlayback]);
@@ -404,8 +426,28 @@ export function useIntercomSession(): UseIntercomSessionResult {
         const opsToken = values.opsToken?.trim();
         const mode = values.entryMode === "host" ? "host" : "join";
         const secretIn = values.inviteSecret?.trim() || "";
-        if (!opsToken && mode !== "host" && secretIn.length < 4) {
-          throw new Error("초대 비밀번호를 입력하세요 (4자 이상)");
+        const loginName = values.nickname.trim();
+        const loginPhone = digitsPhone(values.phone || "");
+        const loginPassword = values.password?.trim() || "";
+        if (!loginName || loginPhone.length < 10 || loginPassword.length < 4) {
+          throw new Error("이름·전화번호·비밀번호를 입력하세요");
+        }
+        let mintedLogin: LoginResponse | null = null;
+        const loginNow = async () => {
+          mintedLogin = await loginAccount(
+            values.serverUrl,
+            loginName,
+            loginPhone,
+            loginPassword,
+          );
+          values.nickname = mintedLogin.name;
+          values.loginToken = mintedLogin.token;
+        };
+        // 첫 로그인은 열린 방 비밀번호가 필요하므로 총괄은 방을 연 뒤에 로그인한다.
+        if (mode === "host" && !opsToken) {
+          /* 아래에서 host 티켓을 받은 뒤 로그인 */
+        } else {
+          await loginNow();
         }
         const tokenUrl = opsToken
           ? joinTokenUrl(values.serverUrl, roomIdNorm)
@@ -413,19 +455,27 @@ export function useIntercomSession(): UseIntercomSessionResult {
             ? roomIdNorm
               ? hostRoomUrl(values.serverUrl, roomIdNorm)
               : hostSessionUrl(values.serverUrl)
-            : roomIdNorm
-              ? joinTokenUrl(values.serverUrl, roomIdNorm)
-              : joinTokenBySecretUrl(values.serverUrl);
+            : joinTokenBySecretUrl(values.serverUrl);
         const tokenRes = await fetch(tokenUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
             opsToken
-              ? { opsToken }
-              : {
-                  inviteSecret: secretIn || undefined,
-                  roomId: roomIdNorm || undefined,
-                },
+              ? { opsToken, source: "smartcomm" }
+              : mode === "host"
+                ? {
+                    inviteSecret: loginPassword || secretIn || undefined,
+                    roomId: roomIdNorm || undefined,
+                    source: "smartcomm",
+                  }
+                : {
+                    name: loginName,
+                    phone: loginPhone,
+                    password: loginPassword,
+                    inviteSecret: secretIn || undefined,
+                    roomId: roomIdNorm || undefined,
+                    source: "smartcomm",
+                  },
           ),
           signal: AbortSignal.timeout(12000),
         });
@@ -459,6 +509,15 @@ export function useIntercomSession(): UseIntercomSessionResult {
           );
         }
         joinTokenRef.current = tokenBody.token;
+        if (mode === "host" && !opsToken) {
+          await loginNow();
+        }
+        const tokenLogin =
+          "loginToken" in tokenBody && typeof tokenBody.loginToken === "string"
+            ? tokenBody.loginToken
+            : "";
+        loginTokenRef.current = values.loginToken?.trim() || tokenLogin;
+        setLoginToken(loginTokenRef.current);
         if ("roomId" in tokenBody && tokenBody.roomId) {
           roomIdNorm = String(tokenBody.roomId).trim().toUpperCase();
         }
@@ -572,9 +631,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
               role: values.role,
               channel: values.channel,
               joinToken: joinTokenRef.current!,
+              loginToken: loginTokenRef.current || undefined,
               peerId,
               branchPath: values.branchPath,
               parentPeerId: values.parentPeerId,
+              source: "smartcomm",
             },
             (res: { ok: boolean; self?: RoomParticipant; room?: RoomState; message?: string }) => {
               clearTimeout(timer);
@@ -591,6 +652,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
         roomRef.current = ack.room;
         setSelf(ack.self);
         setRoom(ack.room);
+        if (ack.room.connections) setConnections(ack.room.connections);
         mesh.setSelf(ack.self);
         mesh.setRoomMeta(ack.room.hostPeerId, ack.room.allCallActive);
         mesh.syncPeers(ack.room.participants);
@@ -620,16 +682,41 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 body: JSON.stringify(
                   ops
                     ? { opsToken: ops }
-                    : {
-                        inviteSecret: v.inviteSecret || undefined,
-                        roomId: v.roomId.trim() || undefined,
-                      },
+                    : mode === "host"
+                      ? {
+                          inviteSecret: v.password?.trim() || v.inviteSecret || undefined,
+                          roomId: v.roomId.trim() || undefined,
+                          source: "smartcomm",
+                        }
+                      : {
+                          name: v.nickname.trim(),
+                          phone: digitsPhone(v.phone || ""),
+                          password: v.password?.trim() || "",
+                          inviteSecret: v.inviteSecret || undefined,
+                          roomId: v.roomId.trim() || undefined,
+                          source: "smartcomm",
+                        },
                 ),
                 signal: AbortSignal.timeout(12000),
               });
               const tb = (await tr.json()) as JoinTokenResponse | HostRoomResponse;
               if (!tr.ok || !tb.token) throw new Error("재입장 티켓 실패");
               joinTokenRef.current = tb.token;
+              if (!ops && v.nickname.trim() && digitsPhone(v.phone || "").length >= 10 && (v.password || "").trim().length >= 4) {
+                const login = await loginAccount(
+                  v.serverUrl,
+                  v.nickname,
+                  v.phone || "",
+                  v.password || "",
+                );
+                loginTokenRef.current = login.token;
+                setLoginToken(login.token);
+                v.loginToken = login.token;
+                v.nickname = login.name;
+              } else if ("loginToken" in tb && tb.loginToken) {
+                loginTokenRef.current = String(tb.loginToken);
+                setLoginToken(loginTokenRef.current);
+              }
               if (tb.roomId) v.roomId = tb.roomId;
               if ("inviteSecret" in tb && tb.inviteSecret) {
                 v.inviteSecret = tb.inviteSecret;
@@ -650,9 +737,11 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 role: v.role,
                 channel: selfRef.current?.channel || v.channel,
                 joinToken: joinTokenRef.current!,
+                loginToken: loginTokenRef.current || undefined,
                 peerId: loadOrCreatePeerId(),
                 branchPath: selfRef.current?.branchPath || v.branchPath,
                 parentPeerId: selfRef.current?.parentPeerId || v.parentPeerId,
+                source: "smartcomm",
               },
               (res: { ok: boolean; self?: RoomParticipant; room?: RoomState }) => {
                 clearTimeout(timer);
@@ -661,6 +750,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
                 roomRef.current = res.room;
                 setSelf(res.self);
                 setRoom(res.room);
+                if (res.room.connections) setConnections(res.room.connections);
                 mesh.setSelf(res.self);
                 mesh.setRoomMeta(res.room.hostPeerId, res.room.allCallActive);
                 mesh.syncPeers(res.room.participants);
@@ -670,7 +760,15 @@ export function useIntercomSession(): UseIntercomSessionResult {
           })();
         });
 
+        socket.on(
+          ServerEvents.connectionsState,
+          (payload: { connections?: ConnectionFlags }) => {
+            if (payload?.connections) setConnections(payload.connections);
+          },
+        );
+
         socket.on(ServerEvents.roomState, (state: RoomState) => {
+          if (state.connections) setConnections(state.connections);
           roomRef.current = state;
           setRoom(state);
           const me = state.participants.find((p) => p.peerId === selfRef.current?.peerId);
@@ -1006,6 +1104,43 @@ export function useIntercomSession(): UseIntercomSessionResult {
     socketRef.current?.emit(ClientEvents.voiceAccessSet, { targetPeerId, access });
   }, []);
 
+  const setConnection = useCallback((flag: keyof ConnectionFlags, on: boolean) => {
+    const token = joinTokenRef.current;
+    const values = joinValuesRef.current;
+    const roomId = values?.roomId?.trim().toUpperCase() || roomRef.current?.roomId;
+    if (!token || !values?.serverUrl || !roomId) return;
+    if (selfRef.current?.role !== "lead") return;
+    setConnectionsBusy(true);
+    void fetch(connectionsUrl(values.serverUrl, token, roomId), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        joinToken: token,
+        roomId,
+        connections: { [flag]: on },
+      }),
+      signal: AbortSignal.timeout(12000),
+    })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          connections?: ConnectionFlags;
+          message?: string;
+        };
+        if (!res.ok || !body.connections) {
+          throw new Error(body.message || "연결 설정을 바꾸지 못했습니다");
+        }
+        setConnections(body.connections);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "연결 설정을 바꾸지 못했습니다");
+      })
+      .finally(() => setConnectionsBusy(false));
+  }, []);
+
   const cancelVoiceClip = useCallback((clipId: string) => {
     socketRef.current?.emit(ClientEvents.voiceClipCancel, { clipId });
   }, []);
@@ -1084,6 +1219,7 @@ export function useIntercomSession(): UseIntercomSessionResult {
     join,
     leave,
     inviteSecret,
+    loginToken,
     isHostSession,
     overlapRooms,
     setChannel,
@@ -1101,6 +1237,9 @@ export function useIntercomSession(): UseIntercomSessionResult {
     sendTextCaption,
     setTransmitTarget,
     setVoiceAccess,
+    connections,
+    connectionsBusy,
+    setConnection,
     voiceQueue,
     myQueuePosition,
     cancelVoiceClip,

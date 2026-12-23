@@ -10,6 +10,7 @@ import {
   normalizeChannel,
   normalizeRole,
   normalizeTransmitTarget,
+  isLinkedConnectionEnabled,
   normalizeVoiceAccess,
   type CallPingPayload,
   type CaptionTextPayload,
@@ -34,6 +35,12 @@ import {
 import { captionStore } from "./captionStore";
 import { config } from "./config";
 import { verifyLoginToken } from "./accounts";
+import {
+  clearConnectionFlags,
+  connectionDenied,
+  resolveJoinSource,
+  setConnectionFlagsListener,
+} from "./connections";
 import { verifyJoinToken } from "./joinToken";
 import { KNOWN_MACRO_IDS, macroLabel } from "./presets";
 import { clearRoomInvite } from "./roomInvites";
@@ -45,6 +52,7 @@ function afterPeerLeft(roomId: string, participantCount: number): void {
     captionStore.flushRoom(roomId);
     // 방 비면 초대 비번도 지움 — 다음 초대자가 새로 정함
     clearRoomInvite(roomId);
+    clearConnectionFlags(roomId);
   }
 }
 
@@ -164,6 +172,18 @@ export function attachSignaling(httpServer: HttpServer) {
         return;
       }
 
+      const source = resolveJoinSource(
+        payload.source,
+        socket.handshake.headers["x-intercom-source"],
+        (socket.handshake.auth as { source?: unknown } | undefined)?.source,
+        socket.handshake.query?.source,
+      );
+      const denied = connectionDenied(roomIdNorm, source);
+      if (denied) {
+        fail(socket, ack, denied.code, denied.message);
+        return;
+      }
+
       const result = rooms.join(
         socket.id,
         roomIdNorm,
@@ -173,6 +193,7 @@ export function attachSignaling(httpServer: HttpServer) {
         payload.peerId,
         payload.branchPath,
         payload.parentPeerId,
+        source,
       );
 
       if ("error" in result) {
@@ -202,6 +223,10 @@ export function attachSignaling(httpServer: HttpServer) {
 
       // 입장 직후 현재 음성 큐 스냅샷
       socket.emit(ServerEvents.voiceQueueState, voiceQueue.getState(result.room.roomId));
+      socket.emit(ServerEvents.connectionsState, {
+        roomId: result.room.roomId,
+        connections: result.room.connections,
+      });
 
       if (typeof ack === "function") {
         ack({ ok: true, self: result.peer, room: result.room });
@@ -582,6 +607,41 @@ export function attachSignaling(httpServer: HttpServer) {
         room: left.room,
       });
     });
+  });
+
+  setConnectionFlagsListener((roomId, flags) => {
+    const sockets = rooms.listRoomSockets(roomId);
+    for (const item of sockets) {
+      if (isLinkedConnectionEnabled(flags, item.source)) continue;
+      const target = io.sockets.sockets.get(item.socketId);
+      if (!target) continue;
+      target.emit(ServerEvents.error, {
+        code: "connection_disabled",
+        message: "총괄이 이 연결을 꺼 두었습니다",
+      });
+      const left = rooms.leave(item.socketId);
+      void target.leave(`room:${roomId}`);
+      target.disconnect(true);
+      if (left) {
+        io.to(`room:${roomId}`).emit(ServerEvents.peerLeft, {
+          peerId: left.peer.peerId,
+          room: left.room,
+        });
+        io.to(`room:${roomId}`).emit(ServerEvents.hostChanged, {
+          hostPeerId: left.room.hostPeerId,
+          room: left.room,
+        });
+        afterPeerLeft(left.room.roomId, left.room.participants.length);
+      }
+    }
+    const state = rooms.roomState(roomId);
+    io.to(`room:${roomId}`).emit(ServerEvents.connectionsState, {
+      roomId,
+      connections: flags,
+    });
+    if (state) {
+      io.to(`room:${roomId}`).emit(ServerEvents.roomState, state);
+    }
   });
 
   return io;

@@ -27,6 +27,67 @@ import { roomInviteExists } from "./roomInvites";
 import { rooms } from "./rooms";
 import { normalizeRole } from "@intercom/types";
 import { loginOrRegister } from "./accounts";
+import {
+  connectionDenied,
+  getConnectionFlags,
+  resolveJoinSource,
+  setConnectionFlags,
+} from "./connections";
+import {
+  mergeConnectionFlags,
+  type ConnectionFlags,
+} from "@intercom/types";
+
+function sourceFromReq(req: express.Request): ReturnType<typeof resolveJoinSource> {
+  const body = (req.body || {}) as { source?: unknown };
+  const q = typeof req.query.source === "string" ? req.query.source : "";
+  return resolveJoinSource(body.source, req.header("x-intercom-source"), q);
+}
+
+function rejectDisabledConnection(
+  res: express.Response,
+  roomId: string | undefined,
+  source: ReturnType<typeof resolveJoinSource>,
+): boolean {
+  if (!roomId) return false;
+  const denied = connectionDenied(roomId, source);
+  if (!denied) return false;
+  res.status(403).json({
+    ok: false,
+    code: denied.code,
+    message: denied.message,
+  });
+  return true;
+}
+
+function hostRoomFromJoinToken(req: express.Request):
+  | { ok: true; roomId: string }
+  | { ok: false; status: number; code: string; message: string } {
+  const bodyToken =
+    typeof (req.body as { joinToken?: unknown } | undefined)?.joinToken === "string"
+      ? String((req.body as { joinToken?: string }).joinToken).trim()
+      : "";
+  const token = joinTokenFromReq(req) || bodyToken || undefined;
+  const roomHint =
+    typeof req.query.roomId === "string"
+      ? req.query.roomId
+      : typeof (req.body as { roomId?: unknown } | undefined)?.roomId === "string"
+        ? String((req.body as { roomId?: string }).roomId)
+        : undefined;
+  const verified = verifyJoinToken(token, roomHint);
+  if (!verified.ok) {
+    return { ok: false, status: 401, code: verified.code, message: verified.message };
+  }
+  if (verified.claims.via !== "host") {
+    return {
+      ok: false,
+      status: 403,
+      code: "lead_required",
+      message: "연결 설정은 총괄만 바꿀 수 있습니다",
+    };
+  }
+  return { ok: true, roomId: verified.claims.roomId };
+}
 
 const startedAt = Date.now();
 
@@ -200,6 +261,7 @@ export function createHttpApp() {
         });
         return;
       }
+      if (rejectDisabledConnection(res, result.roomId, sourceFromReq(req))) return;
       res.json({
         ok: true,
         token: result.token,
@@ -221,12 +283,42 @@ export function createHttpApp() {
       });
       return;
     }
+    if (rejectDisabledConnection(res, result.roomId, sourceFromReq(req))) return;
     res.json({
       ok: true,
       token: result.token,
       exp: result.exp,
       roomId: result.roomId,
     });
+  });
+
+  /** 총괄: 외부 연결 온오프 조회 */
+  app.get("/api/connections", (req, res) => {
+    const host = hostRoomFromJoinToken(req);
+    if (!host.ok) {
+      res.status(host.status).json({ ok: false, code: host.code, message: host.message });
+      return;
+    }
+    res.json({ ok: true, roomId: host.roomId, connections: getConnectionFlags(host.roomId) });
+  });
+
+  /** 총괄: 외부 연결 온오프 변경. 끄면 해당 이름표 입장을 막고 붙어 있던 연결을 끊음 */
+  app.post("/api/connections", (req, res) => {
+    const host = hostRoomFromJoinToken(req);
+    if (!host.ok) {
+      res.status(host.status).json({ ok: false, code: host.code, message: host.message });
+      return;
+    }
+    const body = (req.body || {}) as Partial<ConnectionFlags> & {
+      connections?: Partial<ConnectionFlags>;
+    };
+    const rawPatch =
+      body.connections && typeof body.connections === "object" ? body.connections : body;
+    const connections = setConnectionFlags(
+      host.roomId,
+      mergeConnectionFlags(getConnectionFlags(host.roomId), rawPatch),
+    );
+    res.json({ ok: true, roomId: host.roomId, connections });
   });
 
   /** 상황실 링크 — 방 번호 없이 초대 비밀번호로 발급 */
@@ -303,6 +395,7 @@ export function createHttpApp() {
       });
       return;
     }
+    if (rejectDisabledConnection(res, roomId.trim().toUpperCase(), sourceFromReq(req))) return;
     res.json({ ok: true, token: result.token, exp: result.exp });
   });
 

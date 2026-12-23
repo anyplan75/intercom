@@ -543,22 +543,49 @@ struct MacConsoleView: View {
     }
 
     private var moreStrip: some View {
-        HStack {
-            Button(controller.listenMuted ? "소리 끔 ON" : "소리 끔(자막만)") {
-                controller.setListenMuted(!controller.listenMuted)
-            }
-            .buttonStyle(.plain)
-            Button("참가자") { showParticipants = true }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(controller.listenMuted ? "소리 끔 ON" : "소리 끔(자막만)") {
+                    controller.setListenMuted(!controller.listenMuted)
+                }
                 .buttonStyle(.plain)
-            if let note = statusNote {
-                Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(IntercomTheme.muted)
+                Button("참가자") { showParticipants = true }
+                    .buttonStyle(.plain)
+                if let note = statusNote {
+                    Text(note)
+                        .font(.caption2)
+                        .foregroundStyle(IntercomTheme.muted)
+                }
+                Spacer()
             }
-            Spacer()
+            .font(.caption)
+            .padding(8)
+            .background(card)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            if controller.selfPeer?.role == .lead {
+                connectionToggles
+            }
         }
-        .font(.caption)
+    }
+
+    private var connectionToggles: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("연결 온오프")
+                .font(.caption.weight(.semibold))
+            Text("끄면 해당 연결이 스마트컴에 붙지 않습니다. 총괄만 바꿉니다.")
+                .font(.caption2)
+                .foregroundStyle(IntercomTheme.muted)
+            ForEach(Array(ConnectionFlags.options.enumerated()), id: \.offset) { _, opt in
+                let on = controller.connections[keyPath: opt.flag]
+                Button("\(opt.label) \(on ? "켜짐" : "꺼짐")") {
+                    controller.setConnection(opt.flag, on: !on)
+                }
+                .buttonStyle(.plain)
+                .disabled(controller.connectionsBusy)
+            }
+        }
         .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(card)
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }

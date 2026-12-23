@@ -166,7 +166,41 @@ object ServerEvents {
     const val VOICE_CLIP_GRANT = "voice-clip:grant"
     const val VOICE_CLIP_PLAYING = "voice-clip:playing"
     const val VOICE_CLIP_STOP = "voice-clip:stop"
+    const val CONNECTIONS_STATE = "connections:state"
     const val ERROR = "error"
+}
+
+data class ConnectionFlags(
+    val cameraControl: Boolean = true,
+    val ndiBridge: Boolean = true,
+    val smartLight: Boolean = true,
+    val smartq: Boolean = true
+) {
+    companion object {
+        val allOn = ConnectionFlags()
+        val options = listOf(
+            "cameraControl" to "카메라컨트롤",
+            "ndiBridge" to "NDI Bridge",
+            "smartLight" to "Smart Light",
+            "smartq" to "SmartQ"
+        )
+    }
+
+    fun valueOf(flag: String): Boolean = when (flag) {
+        "cameraControl" -> cameraControl
+        "ndiBridge" -> ndiBridge
+        "smartLight" -> smartLight
+        "smartq" -> smartq
+        else -> true
+    }
+
+    fun withFlag(flag: String, on: Boolean): ConnectionFlags = when (flag) {
+        "cameraControl" -> copy(cameraControl = on)
+        "ndiBridge" -> copy(ndiBridge = on)
+        "smartLight" -> copy(smartLight = on)
+        "smartq" -> copy(smartq = on)
+        else -> this
+    }
 }
 
 data class IceServerConfig(
@@ -203,7 +237,8 @@ data class RoomState(
     val roomId: String,
     val hostPeerId: String?,
     val allCallActive: Boolean,
-    val participants: List<RoomParticipant>
+    val participants: List<RoomParticipant>,
+    val connections: ConnectionFlags? = null
 )
 
 data class CaptionLine(
@@ -225,6 +260,14 @@ data class JoinFormValues(
     val entryMode: EntryMode = EntryMode.JOIN,
     /** 초대자·입장자가 입력한 방 초대 비밀번호 */
     val inviteSecret: String = "",
+    /** 로그인 전화번호 */
+    val phone: String = "",
+    /** 로그인 비밀번호. 방 초대 비밀번호와 같음 */
+    val password: String = "",
+    /** POST /api/login 토큰 */
+    val loginToken: String = "",
     val role: IntercomRole,
     val channel: ChannelId
 )
+
+fun digitsPhone(raw: String): String = raw.filter { it.isDigit() }

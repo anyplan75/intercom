@@ -2,6 +2,7 @@ package com.anyplan.intercom.signaling
 
 import com.anyplan.intercom.model.CaptionLine
 import com.anyplan.intercom.model.ChannelId
+import com.anyplan.intercom.model.ConnectionFlags
 import com.anyplan.intercom.model.ClientEvents
 import com.anyplan.intercom.model.IntercomRole
 import com.anyplan.intercom.model.MacroId
@@ -41,6 +42,7 @@ class SignalingClient {
     var onIce: ((String, JSONObject?) -> Unit)? = null
     var onReconnect: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
+    var onConnections: ((ConnectionFlags) -> Unit)? = null
 
     private var socket: Socket? = null
 
@@ -84,6 +86,10 @@ class SignalingClient {
 
         s.on(ServerEvents.ROOM_STATE) { args ->
             parseRoom(args.firstOrNull())?.let { onRoomState?.invoke(it) }
+        }
+        s.on(ServerEvents.CONNECTIONS_STATE) { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            parseConnections(obj.optJSONObject("connections"))?.let { onConnections?.invoke(it) }
         }
         s.on(ServerEvents.PEER_JOINED) { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
@@ -176,7 +182,8 @@ class SignalingClient {
         role: IntercomRole,
         channel: ChannelId,
         peerId: String,
-        joinToken: String
+        joinToken: String,
+        loginToken: String = ""
     ): Pair<RoomParticipant, RoomState> = try {
         withTimeout(12_000) {
             suspendCancellableCoroutine { cont ->
@@ -191,6 +198,8 @@ class SignalingClient {
                     .put("channel", channel.wire)
                     .put("peerId", peerId)
                     .put("joinToken", joinToken)
+                    .put("source", "smartcomm")
+                if (loginToken.isNotBlank()) payload.put("loginToken", loginToken)
                 s.emit(ClientEvents.ROOM_JOIN, arrayOf(payload), { ack ->
                     val obj = ack.firstOrNull() as? JSONObject
                     if (obj == null || !obj.optBoolean("ok", false)) {
@@ -283,7 +292,8 @@ class SignalingClient {
             roomId = obj.optString("roomId"),
             hostPeerId = host?.ifBlank { null },
             allCallActive = obj.optBoolean("allCallActive", false),
-            participants = participants
+            participants = participants,
+            connections = parseConnections(obj.optJSONObject("connections"))
         )
     }
 
@@ -310,6 +320,16 @@ class SignalingClient {
             voiceAccess = access,
             branchPath = obj.optString("branchPath", ""),
             parentPeerId = parentRaw.ifBlank { null }
+        )
+    }
+
+    private fun parseConnections(obj: JSONObject?): ConnectionFlags? {
+        if (obj == null) return null
+        return ConnectionFlags(
+            cameraControl = obj.optBoolean("cameraControl", true),
+            ndiBridge = obj.optBoolean("ndiBridge", true),
+            smartLight = obj.optBoolean("smartLight", true),
+            smartq = obj.optBoolean("smartq", true)
         )
     }
 }

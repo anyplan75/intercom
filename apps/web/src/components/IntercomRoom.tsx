@@ -15,6 +15,7 @@ import { AllCallBanner } from "./AllCallBanner";
 import { CaptionBar } from "./CaptionBar";
 import { ChannelTabs } from "./ChannelTabs";
 import { ConnectionBadgeView } from "./ConnectionBadgeView";
+import { ConnectionToggles } from "./ConnectionToggles";
 import { GroupMonitor } from "./GroupMonitor";
 import { LevelMeterView } from "./LevelMeterView";
 import { MacroBar } from "./MacroBar";
@@ -66,6 +67,9 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
     sendTextCaption,
     setTransmitTarget,
     setVoiceAccess,
+    connections,
+    connectionsBusy,
+    setConnection,
     voiceQueue,
     myQueuePosition,
     cancelVoiceClip,
@@ -268,6 +272,13 @@ export function IntercomRoom({ session }: { session: UseIntercomSessionResult })
               ))}
             </div>
           </section>
+          {self.role === "lead" ? (
+            <ConnectionToggles
+              flags={connections}
+              busy={connectionsBusy}
+              onToggle={setConnection}
+            />
+          ) : null}
           {canAllCall ? (
             <AllCallBanner
               active={room.allCallActive}

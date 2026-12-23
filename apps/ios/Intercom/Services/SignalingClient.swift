@@ -25,6 +25,7 @@ final class SignalingClient: ObservableObject {
     var onAnswer: ((String, String) -> Void)?
     var onIce: ((String, [String: Any]?) -> Void)?
     var onReconnect: (() -> Void)?
+    var onConnections: ((ConnectionFlags) -> Void)?
 
     func connect(serverURL: String) {
         disconnect()
@@ -127,6 +128,12 @@ final class SignalingClient: ObservableObject {
                   let room = Self.decode(RoomState.self, from: roomDict) else { return }
             Task { @MainActor in self?.onAllCallStopped?(room) }
         }
+        socket.on(ServerEvents.connectionsState) { [weak self] data, _ in
+            guard let dict = data.first as? [String: Any],
+                  let flagsDict = dict["connections"] as? [String: Any],
+                  let flags = Self.decode(ConnectionFlags.self, from: flagsDict) else { return }
+            Task { @MainActor in self?.onConnections?(flags) }
+        }
         socket.on(ServerEvents.captionText) { [weak self] data, _ in
             guard let dict = data.first as? [String: Any],
                   let fromPeerId = dict["fromPeerId"] as? String,
@@ -190,17 +197,22 @@ final class SignalingClient: ObservableObject {
         role: IntercomRole,
         channel: ChannelId,
         peerId: String,
-        joinToken: String
+        joinToken: String,
+        loginToken: String = ""
     ) async throws -> (RoomParticipant, RoomState) {
         guard let socket else { throw SignalingError.notConnected }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "roomId": roomId,
             "nickname": nickname,
             "role": role.rawValue,
             "channel": channel.rawValue,
             "peerId": peerId,
-            "joinToken": joinToken
+            "joinToken": joinToken,
+            "source": "smartcomm"
         ]
+        if !loginToken.isEmpty {
+            payload["loginToken"] = loginToken
+        }
         return try await withCheckedThrowingContinuation { cont in
             socket.emitWithAck(ClientEvents.roomJoin, payload).timingOut(after: 12) { data in
                 guard let dict = data.first as? [String: Any] else {

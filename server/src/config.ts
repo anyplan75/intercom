@@ -59,6 +59,13 @@ function resolveAccountStoreDir(): string {
   return path.resolve(__dirname, "../../data/accounts");
 }
 
+function resolveConnectionStoreDir(): string {
+  if (process.env.CONNECTION_STORE_DIR?.trim()) {
+    return path.resolve(process.env.CONNECTION_STORE_DIR.trim());
+  }
+  return path.resolve(__dirname, "../../data/connections");
+}
+
 function resolveFeatures(): IntercomFeatureFlags {
   const tier = parseContractTier(process.env.INTERCOM_TIER);
   const profile = parseSiteProfile(process.env.INTERCOM_PROFILE);
@@ -177,6 +184,8 @@ export const config = {
   opsLinkStoreDir: resolveOpsLinkStoreDir(),
   /** 로그인 계정 해시 폴더 */
   accountStoreDir: resolveAccountStoreDir(),
+  /** 방별 외부 연결 온오프 저장 폴더 */
+  connectionStoreDir: resolveConnectionStoreDir(),
   loginTokenTtlSec: Number(process.env.LOGIN_TOKEN_TTL_SECONDS || 43200),
   /** 상황실 링크 TTL(초). 기본 12시간 */
   opsLinkTtlSec: Number(process.env.OPS_LINK_TTL_SECONDS || 43200),

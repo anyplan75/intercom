@@ -78,6 +78,8 @@ fun RoomScreen(controller: IntercomController) {
     val speechFallback by controller.speechFallback.collectAsState()
     val textDraft by controller.textDraft.collectAsState()
     val listenMuted by controller.listenMuted.collectAsState()
+    val connections by controller.connections.collectAsState()
+    val connectionsBusy by controller.connectionsBusy.collectAsState()
 
     var showParticipants by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
@@ -199,6 +201,34 @@ fun RoomScreen(controller: IntercomController) {
                         Text("자막 크기", color = InkMuted, fontSize = 12.sp)
                         Spacer(modifier = Modifier.width(8.dp))
                         CaptionSizeRow(active = captionSize, onChange = { controller.setCaptionSize(it) })
+                    }
+                }
+                if (me.role == IntercomRole.LEAD) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(InkPanel.copy(alpha = 0.9f))
+                            .border(1.dp, InkLine, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("연결 온오프", color = InkText, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "끄면 해당 연결이 스마트컴에 붙지 않습니다. 총괄만 바꿉니다.",
+                            color = InkMuted,
+                            fontSize = 11.sp
+                        )
+                        ConnectionFlags.options.forEach { (flag, label) ->
+                            val on = connections.valueOf(flag)
+                            ToggleChip(
+                                "$label ${if (on) "켜짐" else "꺼짐"}",
+                                on,
+                                false
+                            ) {
+                                if (!connectionsBusy) controller.setConnection(flag, !on)
+                            }
+                        }
                     }
                 }
                 if (me.role.canControlAllCall) {
