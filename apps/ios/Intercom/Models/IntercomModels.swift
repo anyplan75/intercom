@@ -255,7 +255,24 @@ enum ServerEvents {
     static let voiceClipGrant = "voice-clip:grant"
     static let voiceClipPlaying = "voice-clip:playing"
     static let voiceClipStop = "voice-clip:stop"
+    static let connectionsState = "connections:state"
     static let error = "error"
+}
+
+struct ConnectionFlags: Codable, Equatable {
+    var cameraControl: Bool = true
+    var ndiBridge: Bool = true
+    var smartLight: Bool = true
+    var smartq: Bool = true
+
+    static let allOn = ConnectionFlags()
+
+    static let options: [(flag: WritableKeyPath<ConnectionFlags, Bool>, label: String)] = [
+        (\.cameraControl, "카메라컨트롤"),
+        (\.ndiBridge, "NDI Bridge"),
+        (\.smartLight, "Smart Light"),
+        (\.smartq, "SmartQ"),
+    ]
 }
 
 struct IceServerConfig: Codable {
@@ -399,6 +416,7 @@ struct RoomState: Codable {
     var hostPeerId: String?
     var allCallActive: Bool
     var participants: [RoomParticipant]
+    var connections: ConnectionFlags?
 }
 
 struct CaptionLine: Identifiable, Hashable {
@@ -424,6 +442,12 @@ struct JoinFormValues {
     var entryMode: EntryMode = .join
     /// 초대자·입장자가 쓰는 초대 비밀번호
     var inviteSecret: String = ""
+    /// 로그인 전화번호 (숫자)
+    var phone: String = ""
+    /// 로그인 비밀번호. 방 초대 비밀번호와 같음
+    var password: String = ""
+    /// POST /api/login 토큰
+    var loginToken: String = ""
     var role: IntercomRole
     var channel: ChannelId
 }
@@ -440,8 +464,19 @@ struct JoinTokenResponse: Decodable {
     let message: String?
     let roomId: String?
     let inviteSecret: String?
+    let loginToken: String?
     let code: String?
     let rooms: [JoinTokenRoomChoice]?
+}
+
+struct LoginResponse: Decodable {
+    let ok: Bool
+    let token: String?
+    let exp: Int?
+    let name: String?
+    let phone: String?
+    let created: Bool?
+    let message: String?
 }
 
 struct InviteOverlapError: LocalizedError {
@@ -450,8 +485,20 @@ struct InviteOverlapError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct ConnectionsResponse: Decodable {
+    let ok: Bool?
+    let connections: ConnectionFlags?
+}
+
+struct ConnectionsWrite: Encodable {
+    let joinToken: String
+    let roomId: String
+    let connections: ConnectionFlags
+}
+
 struct MintedJoin {
     let token: String
     let roomId: String
     let inviteSecret: String
+    let loginToken: String
 }

@@ -29,6 +29,9 @@ final class IntercomController: ObservableObject {
     @Published var pendingInviteSecret: String?
     /// 같은 비밀번호 방이 여러 개일 때 고를 목록
     @Published var overlapRoomIds: [String] = []
+    /// 총괄 연결 온오프. 기본은 모두 켜짐
+    @Published var connections: ConnectionFlags = .allOn
+    @Published var connectionsBusy = false
 
     let audio = AudioSessionManager.shared
     let webrtc = WebRTCManager()
@@ -82,6 +85,9 @@ final class IntercomController: ObservableObject {
 
         signaling.onRoomState = { [weak self] state in
             self?.applyRoom(state)
+        }
+        signaling.onConnections = { [weak self] flags in
+            self?.connections = flags
         }
         signaling.onPeerJoined = { [weak self] _, state in
             self?.applyRoom(state)
@@ -168,26 +174,45 @@ final class IntercomController: ObservableObject {
             try audio.configureForIntercom()
             await speech.requestAuthorization()
 
-            let minted = try await mintJoinToken(
-                serverURL: values.serverURL,
-                roomId: values.roomId,
-                inviteSecret: values.inviteSecret,
-                entryMode: values.entryMode
-            )
+            var working = try preparedLogin(values)
+            var loginToken = ""
+            if working.entryMode != .host {
+                let login = try await loginAccount(
+                    serverURL: working.serverURL,
+                    name: working.nickname,
+                    phone: working.phone,
+                    password: working.password
+                )
+                working.nickname = login.name
+                loginToken = login.token
+            }
+            let minted = try await mintJoinToken(working)
             let roomId = minted.roomId
-            var stored = values
-            stored.roomId = roomId
-            stored.inviteSecret = minted.inviteSecret
-            joinValues = stored
+            working.roomId = roomId
+            working.inviteSecret = minted.inviteSecret
+            if working.entryMode == .host {
+                let login = try await loginAccount(
+                    serverURL: working.serverURL,
+                    name: working.nickname,
+                    phone: working.phone,
+                    password: working.password
+                )
+                working.nickname = login.name
+                loginToken = login.token
+            } else if !minted.loginToken.isEmpty {
+                loginToken = minted.loginToken
+            }
+            working.loginToken = loginToken
+            joinValues = working
             inviteSecret = minted.inviteSecret
-            isHostSession = values.entryMode == .host
-            if values.entryMode == .host {
+            isHostSession = working.entryMode == .host
+            if working.entryMode == .host {
                 HostInviteStore.save(minted.inviteSecret)
             }
             let token = minted.token
             joinToken = token
             let ice = try await fetchIceConfig(
-                serverURL: values.serverURL,
+                serverURL: working.serverURL,
                 userId: peerId,
                 joinToken: token,
                 roomId: roomId
@@ -196,19 +221,23 @@ final class IntercomController: ObservableObject {
             webrtc.prepareLocalAudio()
             webrtc.setSelf(peerId: peerId)
 
-            signaling.connect(serverURL: values.serverURL)
+            signaling.connect(serverURL: working.serverURL)
             try await waitUntilConnected(timeout: 12)
 
             let (selfPeer, room) = try await signaling.join(
                 roomId: roomId,
-                nickname: values.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
-                role: values.role,
-                channel: values.channel,
+                nickname: working.nickname.trimmingCharacters(in: .whitespacesAndNewlines),
+                role: working.role,
+                channel: working.channel,
                 peerId: peerId,
-                joinToken: token
+                joinToken: token,
+                loginToken: loginToken
             )
             self.selfPeer = selfPeer
             applyRoom(room)
+            if selfPeer.role == .lead {
+                await refreshConnections()
+            }
             syncTransmit() // 송신 중일 때만 STT 시작
             joined = true
         } catch let overlap as InviteOverlapError {
@@ -238,6 +267,31 @@ final class IntercomController: ObservableObject {
         pttHeld = false
         handsFree = false
         muted = false
+        connections = .allOn
+        connectionsBusy = false
+    }
+
+    func setConnection(_ keyPath: WritableKeyPath<ConnectionFlags, Bool>, on: Bool) {
+        guard selfPeer?.role == .lead else { return }
+        guard let values = joinValues, let token = joinToken, let roomId = room?.roomId else { return }
+        connectionsBusy = true
+        Task {
+            defer { connectionsBusy = false }
+            do {
+                connections = try await postConnections(
+                    serverURL: values.serverURL,
+                    joinToken: token,
+                    roomId: roomId,
+                    flags: {
+                        var next = connections
+                        next[keyPath: keyPath] = on
+                        return next
+                    }()
+                )
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func setChannel(_ channel: ChannelId) {
@@ -407,6 +461,9 @@ final class IntercomController: ObservableObject {
 
     private func applyRoom(_ state: RoomState) {
         room = state
+        if let flags = state.connections {
+            connections = flags
+        }
         if let me = state.participants.first(where: { $0.peerId == peerId }) {
             selfPeer = me
         }
@@ -459,31 +516,51 @@ final class IntercomController: ObservableObject {
     private func rejoinAfterReconnect() async {
         guard let values = joinValues else { return }
         do {
-            let minted = try await mintJoinToken(
-                serverURL: values.serverURL,
-                roomId: values.roomId,
-                inviteSecret: values.inviteSecret,
-                entryMode: values.entryMode
-            )
+            var working = try preparedLogin(values)
+            var loginToken = working.loginToken
+            if working.entryMode != .host {
+                let login = try await loginAccount(
+                    serverURL: working.serverURL,
+                    name: working.nickname,
+                    phone: working.phone,
+                    password: working.password
+                )
+                working.nickname = login.name
+                loginToken = login.token
+            }
+            let minted = try await mintJoinToken(working)
             let roomId = minted.roomId
-            var stored = values
-            stored.roomId = roomId
-            stored.inviteSecret = minted.inviteSecret
-            joinValues = stored
+            working.roomId = roomId
+            working.inviteSecret = minted.inviteSecret
+            if working.entryMode == .host {
+                let login = try await loginAccount(
+                    serverURL: working.serverURL,
+                    name: working.nickname,
+                    phone: working.phone,
+                    password: working.password
+                )
+                working.nickname = login.name
+                loginToken = login.token
+            } else if !minted.loginToken.isEmpty {
+                loginToken = minted.loginToken
+            }
+            working.loginToken = loginToken
+            joinValues = working
             let token = minted.token
             joinToken = token
             if !signaling.isConnected {
-                signaling.connect(serverURL: values.serverURL)
+                signaling.connect(serverURL: working.serverURL)
                 try await waitUntilConnected(timeout: 12)
             }
-            let channel = selfPeer?.channel ?? values.channel
+            let channel = selfPeer?.channel ?? working.channel
             let (selfPeer, room) = try await signaling.join(
                 roomId: roomId,
-                nickname: values.nickname,
-                role: values.role,
+                nickname: working.nickname,
+                role: working.role,
                 channel: channel,
                 peerId: peerId,
-                joinToken: token
+                joinToken: token,
+                loginToken: loginToken
             )
             self.selfPeer = selfPeer
             applyRoom(room)
@@ -503,20 +580,60 @@ final class IntercomController: ObservableObject {
         }
     }
 
-    private func mintJoinToken(
+    private func preparedLogin(_ values: JoinFormValues) throws -> JoinFormValues {
+        var next = values
+        next.nickname = values.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.phone = values.phone.filter(\.isNumber)
+        next.password = values.password.trimmingCharacters(in: .whitespacesAndNewlines)
+        if next.inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            next.inviteSecret = next.password
+        }
+        if next.nickname.isEmpty || next.phone.count < 10 || next.phone.count > 11 || next.password.count < 4 {
+            throw SignalingError.message("이름·전화번호·비밀번호를 입력하세요")
+        }
+        return next
+    }
+
+    private func loginAccount(
         serverURL: String,
-        roomId: String,
-        inviteSecret: String,
-        entryMode: EntryMode
-    ) async throws -> MintedJoin {
+        name: String,
+        phone: String,
+        password: String
+    ) async throws -> (name: String, token: String) {
         let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let secret = inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: "\(base)/api/login") else {
+            throw SignalingError.message("로그인 URL 오류")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 12
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "name": name,
+            "phone": phone,
+            "password": password
+        ])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SignalingError.message("로그인하지 못했습니다")
+        }
+        let decoded = try JSONDecoder().decode(LoginResponse.self, from: data)
+        guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
+            throw SignalingError.message(decoded.message ?? "이름·전화번호·비밀번호를 확인하세요")
+        }
+        return (decoded.name ?? name, token)
+    }
+
+    private func mintJoinToken(_ values: JoinFormValues) async throws -> MintedJoin {
+        let base = values.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let secret = values.inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = values.password.trimmingCharacters(in: .whitespacesAndNewlines)
         let path: String
-        if entryMode == .host {
+        if values.entryMode == .host {
             path = "/api/host"
         } else {
-            guard secret.count >= 4 else {
-                throw SignalingError.message("초대 비밀번호는 4자 이상이어야 합니다")
+            guard password.count >= 4 || secret.count >= 4 else {
+                throw SignalingError.message("비밀번호는 4자 이상이어야 합니다")
             }
             path = "/api/join-token"
         }
@@ -527,11 +644,22 @@ final class IntercomController: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 12
-        var body: [String: String] = [:]
-        if !secret.isEmpty {
-            body["inviteSecret"] = secret
+        var body: [String: String] = ["source": "smartcomm"]
+        if values.entryMode == .host {
+            if !password.isEmpty {
+                body["inviteSecret"] = password
+            } else if !secret.isEmpty {
+                body["inviteSecret"] = secret
+            }
+        } else {
+            body["name"] = values.nickname
+            body["phone"] = values.phone
+            body["password"] = password
+            if !secret.isEmpty {
+                body["inviteSecret"] = secret
+            }
         }
-        let picked = roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let picked = values.roomId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if !picked.isEmpty {
             body["roomId"] = picked
         }
@@ -549,17 +677,22 @@ final class IntercomController: ObservableObject {
             )
         }
         guard http.statusCode == 200, let token = decoded.token, !token.isEmpty else {
-            throw SignalingError.message(decoded.message ?? "초대 비밀번호를 확인하세요")
+            throw SignalingError.message(decoded.message ?? "이름·전화번호·비밀번호를 확인하세요")
         }
-        let resolvedRoom = (decoded.roomId ?? roomId)
+        let resolvedRoom = (decoded.roomId ?? values.roomId)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .uppercased()
         guard !resolvedRoom.isEmpty else {
             throw SignalingError.message("방을 찾지 못했습니다")
         }
-        let resolvedSecret = (decoded.inviteSecret ?? secret)
+        let resolvedSecret = (decoded.inviteSecret ?? (secret.isEmpty ? password : secret))
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return MintedJoin(token: token, roomId: resolvedRoom, inviteSecret: resolvedSecret)
+        return MintedJoin(
+            token: token,
+            roomId: resolvedRoom,
+            inviteSecret: resolvedSecret,
+            loginToken: decoded.loginToken ?? ""
+        )
     }
 
     private func fetchIceConfig(
@@ -585,6 +718,64 @@ final class IntercomController: ObservableObject {
             throw SignalingError.message("ICE 설정을 가져오지 못했습니다")
         }
         return try JSONDecoder().decode(IceConfigResponse.self, from: data)
+    }
+
+    private func refreshConnections() async {
+        guard let values = joinValues, let token = joinToken else { return }
+        let roomId = (room?.roomId ?? values.roomId).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !roomId.isEmpty else { return }
+        do {
+            connections = try await fetchConnections(serverURL: values.serverURL, joinToken: token, roomId: roomId)
+        } catch {
+            /* 총괄이 아니면 서버가 거절함 — 화면은 기본 켜짐 유지 */
+        }
+    }
+
+    private func fetchConnections(serverURL: String, joinToken: String, roomId: String) async throws -> ConnectionFlags {
+        let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var comps = URLComponents(string: "\(base)/api/connections")
+        comps?.queryItems = [
+            URLQueryItem(name: "joinToken", value: joinToken),
+            URLQueryItem(name: "roomId", value: roomId),
+        ]
+        guard let url = comps?.url else {
+            throw SignalingError.message("연결 설정 URL 오류")
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("Bearer \(joinToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw SignalingError.message("연결 설정을 가져오지 못했습니다")
+        }
+        let decoded = try JSONDecoder().decode(ConnectionsResponse.self, from: data)
+        return decoded.connections ?? .allOn
+    }
+
+    private func postConnections(
+        serverURL: String,
+        joinToken: String,
+        roomId: String,
+        flags: ConnectionFlags
+    ) async throws -> ConnectionFlags {
+        let base = serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/connections") else {
+            throw SignalingError.message("연결 설정 URL 오류")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(joinToken)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 12
+        request.httpBody = try JSONEncoder().encode(
+            ConnectionsWrite(joinToken: joinToken, roomId: roomId, connections: flags)
+        )
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw SignalingError.message("연결 설정은 총괄만 바꿀 수 있습니다")
+        }
+        let decoded = try JSONDecoder().decode(ConnectionsResponse.self, from: data)
+        return decoded.connections ?? flags
     }
 
     private func playBeep(frequency: Double) {

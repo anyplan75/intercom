@@ -741,6 +741,8 @@ export interface RoomState {
   hostPeerId: string | null;
   allCallActive: boolean;
   participants: RoomParticipant[];
+  /** 총괄 연결 온오프. 없으면 모두 켜짐 */
+  connections?: ConnectionFlags;
 }
 
 /** Socket.IO: 서버 → 클라 */
@@ -766,6 +768,8 @@ export const ServerEvents = {
   voiceClipPlaying: "voice-clip:playing",
   /** 끼어들기·취소·종료로 슬롯 회수 */
   voiceClipStop: "voice-clip:stop",
+  /** 총괄 연결 온오프가 바뀜 */
+  connectionsState: "connections:state",
   error: "error",
 } as const;
 
@@ -816,6 +820,127 @@ export interface RoomJoinPayload {
   branchPath?: string;
   /** 직속 상위 peerId (공연: crew→mid, 레거시 team→mid·crew→team) */
   parentPeerId?: string;
+  /**
+   * 어느 앱이 붙는지. 스마트컴 본체는 `smartcomm`.
+   * 카메라컨트롤·NDI Bridge·Smart Light·SmartQ는 자기 이름표를 보냄.
+   * 없으면 예전 앱으로 보고, 연결 스위치는 이름표가 있을 때만 막음.
+   */
+  source?: string;
+}
+
+/** 총괄이 켜고 끄는 외부 연결 */
+export type LinkedConnectionId =
+  | "camera-control"
+  | "ndi-bridge"
+  | "smart-light"
+  | "smartq";
+
+/** 스마트컴 본체 또는 외부 연결 이름표 */
+export type IntercomClientSource = "smartcomm" | LinkedConnectionId;
+
+export interface ConnectionFlags {
+  cameraControl: boolean;
+  ndiBridge: boolean;
+  smartLight: boolean;
+  smartq: boolean;
+}
+
+export const DEFAULT_CONNECTION_FLAGS: ConnectionFlags = {
+  cameraControl: true,
+  ndiBridge: true,
+  smartLight: true,
+  smartq: true,
+};
+
+export const LINKED_CONNECTION_OPTIONS: Array<{
+  id: LinkedConnectionId;
+  flag: keyof ConnectionFlags;
+  label: string;
+}> = [
+  { id: "camera-control", flag: "cameraControl", label: "카메라컨트롤" },
+  { id: "ndi-bridge", flag: "ndiBridge", label: "NDI Bridge" },
+  { id: "smart-light", flag: "smartLight", label: "Smart Light" },
+  { id: "smartq", flag: "smartq", label: "SmartQ" },
+];
+
+const SOURCE_ALIASES: Record<string, IntercomClientSource> = {
+  smartcomm: "smartcomm",
+  intercom: "smartcomm",
+  "smart-comm": "smartcomm",
+  "camera-control": "camera-control",
+  cameracontrol: "camera-control",
+  camera_control: "camera-control",
+  "ndi-control": "camera-control",
+  ndicontrol: "camera-control",
+  ronin: "camera-control",
+  "ndi-bridge": "ndi-bridge",
+  ndibridge: "ndi-bridge",
+  ndi_bridge: "ndi-bridge",
+  "lte-ndi-bridge": "ndi-bridge",
+  "smart-light": "smart-light",
+  smartlight: "smart-light",
+  smart_light: "smart-light",
+  "ai-lighting": "smart-light",
+  smartq: "smartq",
+  "smart-q": "smartq",
+  smart_q: "smartq",
+  카메라컨트롤: "camera-control",
+  "카메라-컨트롤": "camera-control",
+};
+
+/** 연결 이름표를 서버가 아는 값으로 맞춤. 모르면 null */
+export function normalizeClientSource(raw: unknown): IntercomClientSource | null {
+  if (typeof raw !== "string") return null;
+  const key = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!key) return null;
+  return SOURCE_ALIASES[key] || SOURCE_ALIASES[key.replace(/-/g, "")] || null;
+}
+
+export function isLinkedConnectionId(
+  source: IntercomClientSource | null,
+): source is LinkedConnectionId {
+  return (
+    source === "camera-control" ||
+    source === "ndi-bridge" ||
+    source === "smart-light" ||
+    source === "smartq"
+  );
+}
+
+export function linkedConnectionLabel(source: LinkedConnectionId): string {
+  return LINKED_CONNECTION_OPTIONS.find((o) => o.id === source)?.label || source;
+}
+
+export function isLinkedConnectionEnabled(
+  flags: ConnectionFlags,
+  source: IntercomClientSource | null,
+): boolean {
+  if (!isLinkedConnectionId(source)) return true;
+  const flag = LINKED_CONNECTION_OPTIONS.find((o) => o.id === source)?.flag;
+  if (!flag) return true;
+  return flags[flag] !== false;
+}
+
+export function mergeConnectionFlags(
+  current: ConnectionFlags,
+  patch: Partial<ConnectionFlags> | null | undefined,
+): ConnectionFlags {
+  const next = { ...DEFAULT_CONNECTION_FLAGS, ...current };
+  if (!patch || typeof patch !== "object") return next;
+  for (const opt of LINKED_CONNECTION_OPTIONS) {
+    if (typeof patch[opt.flag] === "boolean") next[opt.flag] = patch[opt.flag]!;
+  }
+  return next;
+}
+
+/** POST /api/login 응답 */
+export interface LoginResponse {
+  ok: true;
+  token: string;
+  exp: number;
+  name: string;
+  phone: string;
+  created: boolean;
 }
 
 /** POST /api/rooms/:roomId/join-token 또는 POST /api/join-token 응답 */

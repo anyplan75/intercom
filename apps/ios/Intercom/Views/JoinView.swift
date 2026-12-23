@@ -12,6 +12,8 @@ struct JoinView: View {
     @EnvironmentObject private var controller: IntercomController
     @State private var serverURL: String = Self.defaultServerURL()
     @State private var nickname: String = ""
+    @State private var phone: String = ""
+    @State private var password: String = ""
     /// 다시 켜도 이전 선택을 기억하지 않는다. 아이폰은 처음부터 게스트.
     @State private var screen: HostOrJoin? = Self.canChooseLead ? nil : .join
     @State private var inviteSecret: String = ""
@@ -43,10 +45,10 @@ struct JoinView: View {
                         .font(.largeTitle.weight(.semibold))
                         .foregroundStyle(IntercomTheme.text)
                     Text(screen == .host
-                         ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+                         ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
                          : screen == .join
-                         ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
-                         : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다.")
+                         ? "게스트로 입장합니다. 이름·전화번호·비밀번호를 입력합니다."
+                         : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다.")
                         .font(.subheadline)
                         .foregroundStyle(IntercomTheme.muted)
                 }
@@ -68,11 +70,6 @@ struct JoinView: View {
                             .font(.caption)
                             .foregroundStyle(IntercomTheme.muted)
                     } else if screen == .join {
-                        SecureField("초대 비밀번호", text: $inviteSecret)
-                            .textFieldStyle(.plain)
-                            .padding(12)
-                            .background(IntercomTheme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         Button(showScanner ? "QR 스캔 닫기" : "QR 찍기") {
                             showScanner.toggle()
                         }
@@ -93,9 +90,9 @@ struct JoinView: View {
                         }
                     }
 
-                    if screen != nil {
-                        field("닉네임", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
-                    }
+                    field("이름", text: $nickname, prompt: screen == .host ? "총괄" : "CAM1")
+                    field("전화번호", text: $phone, prompt: "01012345678")
+                    secureField("비밀번호", text: $password, prompt: "4자 이상")
 
                     if screen == .join {
                         HStack(spacing: 12) {
@@ -194,9 +191,11 @@ struct JoinView: View {
         if controller.joining { return false }
         if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         guard let screen else { return false }
-        if screen == .host { return Self.canChooseLead }
-        return inviteSecret.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
-            && !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if screen == .host && !Self.canChooseLead { return false }
+        let digits = phone.filter(\.isNumber)
+        return !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && digits.count >= 10 && digits.count <= 11
+            && password.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
     }
 
     private func submit(roomId: String = "") async {
@@ -209,7 +208,11 @@ struct JoinView: View {
                     roomId: "",
                     nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "총괄" : nickname,
                     entryMode: .host,
-                    inviteSecret: HostInviteStore.load(),
+                    inviteSecret: password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? HostInviteStore.load()
+                        : password,
+                    phone: phone,
+                    password: password,
                     role: .lead,
                     channel: .ALL
                 )
@@ -223,7 +226,9 @@ struct JoinView: View {
                 roomId: roomId,
                 nickname: nickname,
                 entryMode: .join,
-                inviteSecret: inviteSecret,
+                inviteSecret: inviteSecret.isEmpty ? password : inviteSecret,
+                phone: phone,
+                password: password,
                 role: role == .lead ? .crew : role,
                 channel: channel
             )
@@ -233,6 +238,7 @@ struct JoinView: View {
     private func applyPendingInvite() {
         if let secret = controller.pendingInviteSecret, secret.count >= 4 {
             inviteSecret = secret
+            password = secret
             screen = .join
             controller.pendingInviteSecret = nil
         } else if let room = UserDefaults.standard.string(forKey: "pendingRoom"), !room.isEmpty {
@@ -240,6 +246,7 @@ struct JoinView: View {
         }
         if let pending = UserDefaults.standard.string(forKey: "pendingInvite"), pending.count >= 4 {
             inviteSecret = pending
+            password = pending
             screen = .join
             UserDefaults.standard.removeObject(forKey: "pendingInvite")
         }
@@ -253,6 +260,7 @@ struct JoinView: View {
         }
         if let secret = parsed.secret {
             inviteSecret = secret
+            password = secret
             screen = .join
             controller.pendingInviteSecret = secret
             UserDefaults.standard.set(secret, forKey: "pendingInvite")
@@ -266,8 +274,9 @@ struct JoinView: View {
         }
         if let secret = parsed.secret {
             inviteSecret = secret
+            password = secret
             screen = .join
-            scanNote = "QR에서 초대 비밀번호를 읽었습니다."
+            scanNote = "QR에서 비밀번호를 읽었습니다."
         } else {
             scanNote = "QR에서 초대 정보를 찾지 못했습니다."
         }
@@ -292,6 +301,26 @@ struct JoinView: View {
                 .font(.caption)
                 .foregroundStyle(IntercomTheme.muted)
             TextField(prompt, text: text)
+                .padding(12)
+                .background(IntercomTheme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(IntercomTheme.line, lineWidth: 1)
+                )
+                .foregroundStyle(IntercomTheme.text)
+                #if canImport(UIKit)
+                .keyboardType(title == "전화번호" ? .phonePad : .default)
+                #endif
+        }
+    }
+
+    private func secureField(_ title: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(IntercomTheme.muted)
+            SecureField(prompt, text: text)
                 .padding(12)
                 .background(IntercomTheme.bg)
                 .clipShape(RoundedRectangle(cornerRadius: 12))

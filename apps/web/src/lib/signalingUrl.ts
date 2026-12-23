@@ -67,6 +67,11 @@ export function joinTokenBySecretUrl(serverUrl: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/join-token`;
 }
 
+/** 이름·전화번호·비밀번호 로그인 */
+export function loginUrl(serverUrl: string): string {
+  return `${serverUrl.replace(/\/$/, "")}/api/login`;
+}
+
 /** 초대자: 방 초대 비밀번호 설정 + 티켓 */
 export function hostRoomUrl(serverUrl: string, roomId: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/rooms/${encodeURIComponent(roomId)}/host`;
@@ -97,4 +102,13 @@ export function presetsMacrosUrl(serverUrl: string, role: string): string {
 
 export function presetsRolesUrl(serverUrl: string): string {
   return `${serverUrl.replace(/\/$/, "")}/api/presets/roles`;
+}
+
+/** 총괄: 외부 연결 온오프 */
+export function connectionsUrl(serverUrl: string, joinToken: string, roomId: string): string {
+  const base = serverUrl.replace(/\/$/, "");
+  const params = new URLSearchParams();
+  params.set("joinToken", joinToken);
+  params.set("roomId", roomId);
+  return `${base}/api/connections?${params.toString()}`;
 }

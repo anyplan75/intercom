@@ -19,6 +19,7 @@ import {
 import type { JoinFormValues } from "@/hooks/useIntercomSession";
 import { fetchFeaturesCached } from "@/lib/presetsCache";
 import { loadHostInviteSecret } from "@/lib/hostSession";
+import { digitsPhone } from "@/lib/loginAccount";
 import { parseInvitePayload } from "@/lib/inviteLink";
 import { defaultSignalingUrl, opsLinkBySecretUrl } from "@/lib/signalingUrl";
 
@@ -49,6 +50,8 @@ export function JoinForm({
     return defaultSignalingUrl();
   });
   const [nickname, setNickname] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState(initialInviteSecret?.trim() || "");
   const [screen, setScreen] = useState<"host" | "join" | null>(
     opsMode || inviteFromLink ? "join" : null,
   );
@@ -115,17 +118,25 @@ export function JoinForm({
 
   const startHost = () => {
     const url = serverUrl.trim().replace(/\/$/, "");
-    if (!url || joining) return;
+    if (!url || joining || !loginReady) return;
     onJoin({
       serverUrl: url,
       roomId: "",
       nickname: nickname.trim() || "총괄",
       entryMode: "host",
-      inviteSecret: loadHostInviteSecret() || undefined,
+      inviteSecret: password.trim() || loadHostInviteSecret() || undefined,
+      phone,
+      password,
       role: "lead",
       channel: "ALL",
     });
   };
+
+  const loginReady =
+    Boolean(nickname.trim()) &&
+    digitsPhone(phone).length >= 10 &&
+    digitsPhone(phone).length <= 11 &&
+    password.trim().length >= 4;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -147,12 +158,11 @@ export function JoinForm({
   const canSubmitJoin = useMemo(() => {
     if (opsMode) {
       return Boolean(
-        serverUrl.trim() && initialRoom.trim() && nickname.trim() && initialOpsToken?.trim(),
+        serverUrl.trim() && initialRoom.trim() && loginReady && initialOpsToken?.trim(),
       ) && !joining;
     }
     return (
-      Boolean(serverUrl.trim() && nickname.trim() && inviteSecret.trim()) &&
-      inviteSecret.trim().length >= 4 &&
+      Boolean(serverUrl.trim() && loginReady) &&
       !joining &&
       (!needsParent || parentPeerId.trim())
     );
@@ -160,8 +170,7 @@ export function JoinForm({
     opsMode,
     serverUrl,
     initialRoom,
-    nickname,
-    inviteSecret,
+    loginReady,
     joining,
     needsParent,
     parentPeerId,
@@ -170,8 +179,9 @@ export function JoinForm({
 
   const issueOpsLink = async () => {
     const url = serverUrl.trim().replace(/\/$/, "");
-    if (!url || inviteSecret.trim().length < 4) {
-      setOpsLinkNote("초대 비밀번호(4자 이상)가 필요합니다.");
+    const secret = inviteSecret.trim() || password.trim();
+    if (!url || secret.length < 4) {
+      setOpsLinkNote("비밀번호(4자 이상)가 필요합니다.");
       return;
     }
     setOpsLinkBusy(true);
@@ -180,7 +190,7 @@ export function JoinForm({
       const res = await fetch(opsLinkBySecretUrl(url), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inviteSecret: inviteSecret.trim() }),
+        body: JSON.stringify({ inviteSecret: secret }),
         signal: AbortSignal.timeout(10000),
       });
       const body = (await res.json().catch(() => ({}))) as {
@@ -215,8 +225,9 @@ export function JoinForm({
     }
     if (parsed.inviteSecret) {
       setInviteSecret(parsed.inviteSecret);
+      setPassword(parsed.inviteSecret);
       setScreen("join");
-      setScanNote("QR에서 초대 비밀번호를 읽었습니다.");
+      setScanNote("QR에서 비밀번호를 읽었습니다.");
       return;
     }
     setScanNote("QR에서 초대 정보를 찾지 못했습니다.");
@@ -284,12 +295,12 @@ export function JoinForm({
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-text">스마트인터컴</h1>
         <p className="mt-2 text-sm text-ink-muted">
           {opsMode
-            ? "상황실 링크로 입장합니다. 닉네임만 입력하면 됩니다."
+            ? "상황실 링크로 입장합니다. 이름·전화번호·비밀번호로 로그인합니다."
             : screen === "host"
-              ? "총괄로 시작합니다. 시작하면 참가자용 QR과 문자 링크가 나옵니다."
+              ? "총괄로 시작합니다. 이름·전화번호·비밀번호로 로그인합니다."
               : screen === "join"
-                ? "게스트로 입장합니다. 초대 비밀번호·QR·문자 링크를 씁니다."
-                : "다시 시작할 때마다 총괄인지 게스트인지 고릅니다."}
+                ? "게스트로 입장합니다. 이름·전화번호·비밀번호를 입력합니다."
+                : "이름·전화번호·비밀번호로 로그인한 뒤 총괄인지 게스트인지 고릅니다."}
         </p>
         {featuresNote ? (
           <p className="mt-2 text-xs text-ink-muted">{featuresNote}</p>
@@ -311,6 +322,8 @@ export function JoinForm({
               serverUrl: serverUrl.trim().replace(/\/$/, ""),
               roomId: initialRoom.trim().toUpperCase(),
               nickname: nickname.trim(),
+              phone,
+              password,
               entryMode: "join",
               opsToken: initialOpsToken!.trim(),
               role: "ops",
@@ -328,8 +341,10 @@ export function JoinForm({
             serverUrl: serverUrl.trim().replace(/\/$/, ""),
             roomId: pickedRoomId.trim().toUpperCase(),
             nickname: nickname.trim(),
+            phone,
+            password,
             entryMode: "join",
-            inviteSecret: inviteSecret.trim(),
+            inviteSecret: inviteSecret.trim() || password.trim() || undefined,
             role: selectedOption.role,
             channel: selectedOption.channel || "ALL",
             branchPath: selectedOption.branchPath,
@@ -377,17 +392,6 @@ export function JoinForm({
 
         {screen === "join" && !opsMode ? (
           <>
-            <label className="block space-y-1.5">
-              <span className="text-xs text-ink-muted">초대 비밀번호</span>
-              <input
-                className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
-                type="password"
-                value={inviteSecret}
-                onChange={(e) => setInviteSecret(e.target.value)}
-                placeholder="4자 이상"
-                autoComplete="off"
-              />
-            </label>
             <button
               type="button"
               className="w-full rounded-xl border border-ink-line px-3 py-2 text-sm"
@@ -414,13 +418,37 @@ export function JoinForm({
         ) : null}
 
         <label className="block space-y-1.5">
-          <span className="text-xs text-ink-muted">닉네임</span>
+          <span className="text-xs text-ink-muted">이름</span>
           <input
             className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
             placeholder={opsMode ? "상황실" : screen === "host" ? "총괄" : "CAM1"}
-            autoComplete="nickname"
+            autoComplete="name"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-xs text-ink-muted">전화번호</span>
+          <input
+            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="01012345678"
+            autoComplete="tel"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-xs text-ink-muted">비밀번호</span>
+          <input
+            className="w-full rounded-xl border border-ink-line bg-ink-bg px-3 py-2.5 outline-none ring-ink-accent focus:ring-2"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="4자 이상"
+            autoComplete="current-password"
           />
         </label>
 
@@ -465,11 +493,11 @@ export function JoinForm({
         {screen === "join" && !opsMode && features.situationRoom ? (
           <div className="space-y-2 rounded-xl border border-ink-line bg-ink-bg/60 p-3">
             <p className="text-xs text-ink-muted">
-              상황실 링크는 초대 비밀번호로 발급합니다. 감독에게 이 링크만 전달하세요.
+              상황실 링크는 비밀번호로 발급합니다. 감독에게 이 링크만 전달하세요.
             </p>
             <button
               type="button"
-              disabled={opsLinkBusy || inviteSecret.trim().length < 4}
+              disabled={opsLinkBusy || (inviteSecret.trim() || password.trim()).length < 4}
               onClick={() => void issueOpsLink()}
               className="w-full rounded-xl border border-violet-400/40 px-3 py-2 text-sm text-violet-100 disabled:opacity-50"
             >
@@ -504,8 +532,10 @@ export function JoinForm({
                       serverUrl: serverUrl.trim().replace(/\/$/, ""),
                       roomId: id,
                       nickname: nickname.trim(),
+                      phone,
+                      password,
                       entryMode: "join",
-                      inviteSecret: inviteSecret.trim(),
+                      inviteSecret: inviteSecret.trim() || password.trim() || undefined,
                       role: selectedOption.role,
                       channel: selectedOption.channel || "ALL",
                       branchPath: selectedOption.branchPath,
@@ -526,7 +556,9 @@ export function JoinForm({
             joining ||
             !serverUrl.trim() ||
             screen == null ||
+            !loginReady ||
             (screen === "join" && !canSubmitJoin) ||
+            (screen === "host" && !loginReady) ||
             (opsMode && !canSubmitJoin)
           }
           className="w-full rounded-xl bg-ink-accent px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"

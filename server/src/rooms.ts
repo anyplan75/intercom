@@ -17,9 +17,12 @@ import {
   type RoomParticipant,
   type RoomState,
   type TallyState,
+  type ConnectionFlags,
+  type IntercomClientSource,
   type TransmitTarget,
   type VoiceAccess,
 } from "@intercom/types";
+import { getConnectionFlags } from "./connections";
 import { config } from "./config";
 import { voiceQueue } from "./voiceQueue";
 
@@ -29,6 +32,8 @@ interface RoomRecord {
   allCallActive: boolean;
   allCallByPeerId: string | null;
   peers: Map<string, RoomParticipant>;
+  /** 참가자별 연결 이름표. 방송 목록에는 넣지 않음 */
+  sources: Map<string, IntercomClientSource | null>;
 }
 
 function pickHost(peers: Map<string, RoomParticipant>): string | null {
@@ -55,6 +60,7 @@ function toState(room: RoomRecord): RoomState {
     participants: [...room.peers.values()].sort((a, b) =>
       a.nickname.localeCompare(b.nickname, "ko"),
     ),
+    connections: getConnectionFlags(room.roomId),
   };
 }
 
@@ -309,6 +315,7 @@ class RoomStore {
         allCallActive: false,
         allCallByPeerId: null,
         peers: new Map(),
+        sources: new Map(),
       };
       this.rooms.set(roomId, room);
     }
@@ -338,6 +345,30 @@ class RoomStore {
     return this.rooms.get(roomId)?.peers.get(peerId);
   }
 
+  /** 방에 있는 소켓·이름표. 연결을 끌 때 끊을 대상을 고름 */
+  listRoomSockets(roomId: string): Array<{
+    socketId: string;
+    peerId: string;
+    source: IntercomClientSource | null;
+  }> {
+    const room = this.rooms.get(roomId.trim().toUpperCase());
+    if (!room) return [];
+    return [...room.peers.values()].map((peer) => ({
+      socketId: peer.socketId,
+      peerId: peer.peerId,
+      source: room.sources.get(peer.peerId) ?? null,
+    }));
+  }
+
+  roomState(roomId: string): RoomState | undefined {
+    const room = this.rooms.get(roomId.trim().toUpperCase());
+    return room ? toState(room) : undefined;
+  }
+
+  connectionsOf(roomId: string): ConnectionFlags {
+    return getConnectionFlags(roomId);
+  }
+
   join(
     socketId: string,
     roomId: string,
@@ -347,6 +378,7 @@ class RoomStore {
     preferredPeerId?: string,
     preferredBranchPath?: string,
     preferredParentPeerId?: string,
+    source?: IntercomClientSource | null,
   ): JoinResult {
     const existing = this.getBySocket(socketId);
     if (existing) {
@@ -402,6 +434,7 @@ class RoomStore {
     };
 
     room.peers.set(peerId, peer);
+    room.sources.set(peerId, source ?? null);
     this.socketToPeer.set(socketId, { roomId: room.roomId, peerId });
     refreshHostFlags(room);
 
@@ -421,6 +454,7 @@ class RoomStore {
     if (!peer) return undefined;
 
     room.peers.delete(peer.peerId);
+    room.sources.delete(peer.peerId);
     if (room.allCallByPeerId === peer.peerId) {
       room.allCallActive = false;
       room.allCallByPeerId = null;

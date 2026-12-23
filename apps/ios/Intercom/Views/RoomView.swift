@@ -154,6 +154,10 @@ struct RoomView: View {
             .background(IntercomTheme.panel.opacity(0.9))
             .clipShape(RoundedRectangle(cornerRadius: 14))
 
+            if selfPeer.role == .lead {
+                connectionToggles
+            }
+
             if selfPeer.role.canControlAllCall {
                 AllCallBanner(
                     active: room.allCallActive,
@@ -178,6 +182,27 @@ struct RoomView: View {
                 .font(.caption2)
                 .foregroundStyle(IntercomTheme.muted)
         }
+    }
+
+    private var connectionToggles: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("연결 온오프")
+                .font(.subheadline.weight(.semibold))
+            Text("끄면 해당 연결이 스마트컴에 붙지 않습니다. 총괄만 바꿉니다.")
+                .font(.caption2)
+                .foregroundStyle(IntercomTheme.muted)
+            ForEach(Array(ConnectionFlags.options.enumerated()), id: \.offset) { _, opt in
+                let on = controller.connections[keyPath: opt.flag]
+                Button("\(opt.label) \(on ? "켜짐" : "꺼짐")") {
+                    controller.setConnection(opt.flag, on: !on)
+                }
+                .buttonStyle(ToggleButtonStyle(active: on))
+                .disabled(controller.connectionsBusy)
+            }
+        }
+        .padding(12)
+        .background(IntercomTheme.panel.opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     private var transmitLabel: String {

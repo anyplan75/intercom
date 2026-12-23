@@ -18,11 +18,13 @@ import com.anyplan.intercom.audio.IntercomForegroundService
 import com.anyplan.intercom.model.CaptionLine
 import com.anyplan.intercom.model.CaptionSize
 import com.anyplan.intercom.model.ChannelId
+import com.anyplan.intercom.model.ConnectionFlags
 import com.anyplan.intercom.model.IceConfigResponse
 import com.anyplan.intercom.model.IceServerConfig
 import com.anyplan.intercom.model.IntercomRole
 import com.anyplan.intercom.model.EntryMode
 import com.anyplan.intercom.model.JoinFormValues
+import com.anyplan.intercom.model.digitsPhone
 import com.anyplan.intercom.model.MacroId
 import com.anyplan.intercom.model.RoomParticipant
 import com.anyplan.intercom.model.RoomState
@@ -125,6 +127,12 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private val _isHostSession = MutableStateFlow(false)
     val isHostSession: StateFlow<Boolean> = _isHostSession.asStateFlow()
 
+    private val _connections = MutableStateFlow(ConnectionFlags.allOn)
+    val connections: StateFlow<ConnectionFlags> = _connections.asStateFlow()
+
+    private val _connectionsBusy = MutableStateFlow(false)
+    val connectionsBusy: StateFlow<Boolean> = _connectionsBusy.asStateFlow()
+
     val routeLabel = audio.routeLabel
     val micLevel = webrtc.micLevel
     val overallBadge = webrtc.overallBadge
@@ -189,40 +197,53 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 IntercomForegroundService.start(getApplication())
                 speech.prepare()
 
-                val minted = mintJoinToken(
-                    values.serverUrl,
-                    values.roomId,
-                    values.inviteSecret,
-                    values.entryMode
-                )
+                var working = preparedLogin(values)
+                var loginToken = ""
+                if (working.entryMode != EntryMode.HOST) {
+                    val login = loginAccount(working.serverUrl, working.nickname, working.phone, working.password)
+                    working = working.copy(nickname = login.first, loginToken = login.second)
+                    loginToken = login.second
+                }
+                val minted = mintJoinToken(working)
                 val roomId = minted.roomId
-                val stored = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+                working = working.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+                if (working.entryMode == EntryMode.HOST) {
+                    val login = loginAccount(working.serverUrl, working.nickname, working.phone, working.password)
+                    working = working.copy(nickname = login.first, loginToken = login.second)
+                    loginToken = login.second
+                } else if (minted.loginToken.isNotBlank()) {
+                    loginToken = minted.loginToken
+                    working = working.copy(loginToken = loginToken)
+                }
+                val stored = working
                 joinValues = stored
                 _inviteSecret.value = minted.inviteSecret
-                _isHostSession.value = values.entryMode == EntryMode.HOST
-                if (values.entryMode == EntryMode.HOST && minted.inviteSecret.length >= 4) {
+                _isHostSession.value = working.entryMode == EntryMode.HOST
+                if (working.entryMode == EntryMode.HOST && minted.inviteSecret.length >= 4) {
                     prefs.edit().putString(KEY_HOST_INVITE, minted.inviteSecret).apply()
                 }
                 val token = minted.token
                 joinToken = token
-                val ice = fetchIceConfig(values.serverUrl, peerId, token, roomId)
+                val ice = fetchIceConfig(working.serverUrl, peerId, token, roomId)
                 webrtc.applyIceConfig(ice)
                 webrtc.prepareLocalAudio()
                 webrtc.setSelf(peerId)
 
-                signaling.connect(values.serverUrl)
+                signaling.connect(working.serverUrl)
                 waitConnected()
 
                 val (self, room) = signaling.join(
                     roomId = roomId,
                     nickname = stored.nickname.trim(),
-                    role = values.role,
-                    channel = values.channel,
+                    role = working.role,
+                    channel = working.channel,
                     peerId = peerId,
-                    joinToken = token
+                    joinToken = token,
+                    loginToken = loginToken
                 )
                 _self.value = self
                 applyRoom(room)
+                if (self.role == IntercomRole.LEAD) refreshConnections()
                 syncTransmit() // 송신 중일 때만 STT 시작
                 _joined.value = true
                 startNetworkWatch()
@@ -257,6 +278,25 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         _pttHeld.value = false
         _handsFree.value = false
         _muted.value = false
+        _connections.value = ConnectionFlags.allOn
+        _connectionsBusy.value = false
+    }
+
+    fun setConnection(flag: String, on: Boolean) {
+        if (_self.value?.role != IntercomRole.LEAD) return
+        val values = joinValues ?: return
+        val token = joinToken ?: return
+        val roomId = _room.value?.roomId ?: return
+        viewModelScope.launch {
+            _connectionsBusy.value = true
+            try {
+                _connections.value = postConnections(values.serverUrl, token, roomId, _connections.value.withFlag(flag, on))
+            } catch (e: Exception) {
+                _error.value = e.message ?: "연결 설정을 바꾸지 못했습니다"
+            } finally {
+                _connectionsBusy.value = false
+            }
+        }
     }
 
     fun setChannel(channel: ChannelId) {
@@ -372,6 +412,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         }
 
         signaling.onRoomState = { applyRoom(it) }
+        signaling.onConnections = { _connections.value = it }
         signaling.onPeerJoined = { _, room -> applyRoom(room) }
         signaling.onPeerLeft = { peerId, room ->
             webrtc.removePeer(peerId)
@@ -450,28 +491,40 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
     private suspend fun rejoin() {
         val values = joinValues ?: return
         try {
-            val minted = mintJoinToken(
-                values.serverUrl,
-                values.roomId,
-                values.inviteSecret,
-                values.entryMode
-            )
+            var working = preparedLogin(values)
+            var loginToken = working.loginToken
+            if (working.entryMode != EntryMode.HOST) {
+                val login = loginAccount(working.serverUrl, working.nickname, working.phone, working.password)
+                working = working.copy(nickname = login.first, loginToken = login.second)
+                loginToken = login.second
+            }
+            val minted = mintJoinToken(working)
             val roomId = minted.roomId
-            joinValues = values.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+            working = working.copy(roomId = roomId, inviteSecret = minted.inviteSecret)
+            if (working.entryMode == EntryMode.HOST) {
+                val login = loginAccount(working.serverUrl, working.nickname, working.phone, working.password)
+                working = working.copy(nickname = login.first, loginToken = login.second)
+                loginToken = login.second
+            } else if (minted.loginToken.isNotBlank()) {
+                loginToken = minted.loginToken
+                working = working.copy(loginToken = loginToken)
+            }
+            joinValues = working
             val token = minted.token
             joinToken = token
             if (!signaling.isConnected) {
-                signaling.connect(values.serverUrl)
+                signaling.connect(working.serverUrl)
                 waitConnected()
             }
-            val channel = _self.value?.channel ?: values.channel
+            val channel = _self.value?.channel ?: working.channel
             val (self, room) = signaling.join(
                 roomId = roomId,
-                nickname = values.nickname,
-                role = values.role,
+                nickname = working.nickname,
+                role = working.role,
                 channel = channel,
                 peerId = peerId,
-                joinToken = token
+                joinToken = token,
+                loginToken = loginToken
             )
             _self.value = self
             applyRoom(room)
@@ -483,6 +536,7 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
 
     private fun applyRoom(state: RoomState) {
         _room.value = state
+        state.connections?.let { _connections.value = it }
         state.participants.firstOrNull { it.peerId == peerId }?.let { _self.value = it }
         webrtc.setRoomMeta(state.hostPeerId, state.allCallActive)
         webrtc.syncPeers(state.participants)
@@ -555,24 +609,72 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
         error("서버 연결 시간 초과")
     }
 
-    private data class MintedJoin(val token: String, val roomId: String, val inviteSecret: String)
+    private data class MintedJoin(
+        val token: String,
+        val roomId: String,
+        val inviteSecret: String,
+        val loginToken: String = ""
+    )
 
-    private suspend fun mintJoinToken(
-        serverUrl: String,
-        roomId: String,
-        inviteSecret: String,
-        entryMode: EntryMode
-    ): MintedJoin = withContext(Dispatchers.IO) {
-        val base = serverUrl.trimEnd('/')
-        val secret = inviteSecret.trim()
-        if (entryMode != EntryMode.HOST && secret.length < 4) {
-            error("초대 비밀번호는 4자 이상이어야 합니다")
+    private fun preparedLogin(values: JoinFormValues): JoinFormValues {
+        val name = values.nickname.trim()
+        val phone = digitsPhone(values.phone)
+        val password = values.password.trim()
+        if (name.isEmpty() || phone.length !in 10..11 || password.length < 4) {
+            error("이름·전화번호·비밀번호를 입력하세요")
         }
-        val url = if (entryMode == EntryMode.HOST) "$base/api/host" else "$base/api/join-token"
+        val secret = values.inviteSecret.trim().ifBlank { password }
+        return values.copy(nickname = name, phone = phone, password = password, inviteSecret = secret)
+    }
+
+    private suspend fun loginAccount(
+        serverUrl: String,
+        name: String,
+        phone: String,
+        password: String
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
+        val url = "${serverUrl.trimEnd('/')}/api/login"
         val payload = JSONObject()
-        if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
-        val picked = roomId.trim().uppercase()
-        if (entryMode != EntryMode.HOST && picked.isNotEmpty()) payload.put("roomId", picked)
+            .put("name", name)
+            .put("phone", phone)
+            .put("password", password)
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder().url(url).post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
+                error(obj?.optString("message") ?: "이름·전화번호·비밀번호를 확인하세요")
+            }
+            val token = obj.optString("token").ifBlank { error("로그인 토큰이 비어 있습니다") }
+            val resolvedName = obj.optString("name").ifBlank { name }
+            resolvedName to token
+        }
+    }
+
+    private suspend fun mintJoinToken(values: JoinFormValues): MintedJoin = withContext(Dispatchers.IO) {
+        val base = values.serverUrl.trimEnd('/')
+        val secret = values.inviteSecret.trim()
+        val password = values.password.trim()
+        if (values.entryMode != EntryMode.HOST && password.length < 4 && secret.length < 4) {
+            error("비밀번호는 4자 이상이어야 합니다")
+        }
+        val url = if (values.entryMode == EntryMode.HOST) "$base/api/host" else "$base/api/join-token"
+        val payload = JSONObject()
+        payload.put("source", "smartcomm")
+        if (values.entryMode == EntryMode.HOST) {
+            val hostSecret = password.ifBlank { secret }
+            if (hostSecret.isNotEmpty()) payload.put("inviteSecret", hostSecret)
+            val picked = values.roomId.trim().uppercase()
+            if (picked.isNotEmpty()) payload.put("roomId", picked)
+        } else {
+            payload.put("name", values.nickname)
+            payload.put("phone", values.phone)
+            payload.put("password", password)
+            if (secret.isNotEmpty()) payload.put("inviteSecret", secret)
+            val picked = values.roomId.trim().uppercase()
+            if (picked.isNotEmpty()) payload.put("roomId", picked)
+        }
         val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val req = Request.Builder().url(url).post(body).build()
         http.newCall(req).execute().use { resp ->
@@ -593,13 +695,13 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 )
             }
             if (!resp.isSuccessful || obj == null || !obj.optBoolean("ok", false)) {
-                error(obj?.optString("message") ?: "초대 비밀번호를 확인하세요")
+                error(obj?.optString("message") ?: "이름·전화번호·비밀번호를 확인하세요")
             }
             val token = obj.optString("token").ifBlank { error("입장 티켓이 비어 있습니다") }
-            val resolvedRoom = obj.optString("roomId").ifBlank { roomId }.trim().uppercase()
+            val resolvedRoom = obj.optString("roomId").ifBlank { values.roomId }.trim().uppercase()
             if (resolvedRoom.isBlank()) error("방을 찾지 못했습니다")
-            val resolvedSecret = obj.optString("inviteSecret").ifBlank { secret }
-            MintedJoin(token, resolvedRoom, resolvedSecret)
+            val resolvedSecret = obj.optString("inviteSecret").ifBlank { secret.ifBlank { password } }
+            MintedJoin(token, resolvedRoom, resolvedSecret, obj.optString("loginToken"))
         }
     }
 
@@ -622,6 +724,81 @@ class IntercomController(app: Application) : AndroidViewModel(app) {
                 parseIce(JSONObject(body))
             }
         }
+
+    private suspend fun refreshConnections() {
+        val values = joinValues ?: return
+        val token = joinToken ?: return
+        val roomId = (_room.value?.roomId ?: values.roomId).trim().uppercase()
+        if (roomId.isBlank()) return
+        runCatching {
+            _connections.value = fetchConnections(values.serverUrl, token, roomId)
+        }
+    }
+
+    private suspend fun fetchConnections(
+        serverUrl: String,
+        joinToken: String,
+        roomId: String
+    ): ConnectionFlags = withContext(Dispatchers.IO) {
+        val base = serverUrl.trimEnd('/')
+        val t = java.net.URLEncoder.encode(joinToken, "UTF-8")
+        val r = java.net.URLEncoder.encode(roomId, "UTF-8")
+        val req = Request.Builder()
+            .url("$base/api/connections?joinToken=$t&roomId=$r")
+            .header("Authorization", "Bearer $joinToken")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null) error("연결 설정을 가져오지 못했습니다")
+            parseConnections(obj.optJSONObject("connections"))
+        }
+    }
+
+    private suspend fun postConnections(
+        serverUrl: String,
+        joinToken: String,
+        roomId: String,
+        flags: ConnectionFlags
+    ): ConnectionFlags = withContext(Dispatchers.IO) {
+        val base = serverUrl.trimEnd('/')
+        val payload = JSONObject()
+            .put("joinToken", joinToken)
+            .put("roomId", roomId)
+            .put(
+                "connections",
+                JSONObject()
+                    .put("cameraControl", flags.cameraControl)
+                    .put("ndiBridge", flags.ndiBridge)
+                    .put("smartLight", flags.smartLight)
+                    .put("smartq", flags.smartq)
+            )
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder()
+            .url("$base/api/connections")
+            .header("Authorization", "Bearer $joinToken")
+            .post(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = runCatching { JSONObject(text) }.getOrNull()
+            if (!resp.isSuccessful || obj == null) {
+                error(obj?.optString("message")?.ifBlank { null } ?: "연결 설정은 총괄만 바꿀 수 있습니다")
+            }
+            parseConnections(obj.optJSONObject("connections"))
+        }
+    }
+
+    private fun parseConnections(obj: JSONObject?): ConnectionFlags {
+        if (obj == null) return ConnectionFlags.allOn
+        return ConnectionFlags(
+            cameraControl = obj.optBoolean("cameraControl", true),
+            ndiBridge = obj.optBoolean("ndiBridge", true),
+            smartLight = obj.optBoolean("smartLight", true),
+            smartq = obj.optBoolean("smartq", true)
+        )
+    }
 
     private fun parseIce(obj: JSONObject): IceConfigResponse {
         val servers = mutableListOf<IceServerConfig>()
